@@ -103,7 +103,7 @@ class DashboardController extends Controller
 
         $brandLeaderboard = collect();
         $categoryLeaderboard = collect();
-        if ($user->isSuperAdmin()) {
+        if ($user->isSuperAdmin() || $user->isSales()) {
             $catalogLeaderboards = $this->buildCatalogLeaderboards(
                 $leaderboardPeriod,
                 $catalogSort,
@@ -677,6 +677,11 @@ class DashboardController extends Controller
             ->map(fn (string $label) => mb_strtolower($label))
             ->all();
 
+        $stageFilter = trim((string) $request->get('stage', ''));
+        if ($stageFilter !== '' && ! in_array($stageFilter, Opportunity::STAGES, true)) {
+            $stageFilter = '';
+        }
+
         $periodRange = $this->periodDateRange($period);
 
         // Semua opportunity di periode (created_at) + Closed Won by close_date → tabel + status
@@ -697,6 +702,9 @@ class DashboardController extends Controller
                     });
             });
         $this->applySalesFilter($query, $selectedSalesId);
+        if ($stageFilter !== '') {
+            $query->where('stage', $stageFilter);
+        }
         $query->whereRaw('LOWER(COALESCE('.$column.', "")) LIKE ?', [$like]);
 
         // Sempitkan kandidat di level query bila filter kategori aktif.
@@ -756,7 +764,7 @@ class DashboardController extends Controller
         $typeLabel = $type === 'brand' ? 'Brand' : 'Category';
         $periodLabel = $this->periodLabel($period);
         $charts = $type === 'brand'
-            ? $this->buildBrandCharts($needle, $like, $periodRange, $selectedLower, $selectedSalesId)
+            ? $this->buildBrandCharts($needle, $like, $periodRange, $selectedLower, $selectedSalesId, $stageFilter)
             : null;
         $dashboardQuery = array_filter([
             'period' => $period,
@@ -772,11 +780,14 @@ class DashboardController extends Controller
             'q' => $request->get('q'),
         ], fn ($value) => filled($value));
 
+        $stages = Opportunity::STAGES;
+
         return view('dashboard.catalog', compact(
             'type', 'typeLabel', 'name', 'displayName',
             'period', 'periodLabel', 'selectedSalesId', 'selectedSales',
             'deals', 'totals', 'dashboardQuery', 'indexQuery',
-            'availableCategories', 'selectedCategories', 'charts'
+            'availableCategories', 'selectedCategories', 'charts',
+            'stageFilter', 'stages'
         ));
     }
 
@@ -873,12 +884,18 @@ class DashboardController extends Controller
         string $like,
         ?array $range,
         array $categoryLower,
-        ?string $salesId
+        ?string $salesId,
+        string $stageFilter = ''
     ): Collection {
-        $query = Opportunity::query()->where('stage', Opportunity::WON_STAGE);
+        $targetStage = $stageFilter !== '' ? $stageFilter : Opportunity::WON_STAGE;
+        $query = Opportunity::query()->where('stage', $targetStage);
         if ($range !== null) {
             [$start, $end] = $range;
-            $query->whereBetween('close_date', [$start->toDateString(), $end->toDateString()]);
+            if ($targetStage === Opportunity::WON_STAGE) {
+                $query->whereBetween('close_date', [$start->toDateString(), $end->toDateString()]);
+            } else {
+                $query->whereBetween('created_at', [$start, $end]);
+            }
         }
         $this->applySalesFilter($query, $salesId);
         $query->whereRaw('LOWER(COALESCE(crm_item_brand, "")) LIKE ?', [$like]);
@@ -900,6 +917,9 @@ class DashboardController extends Controller
                     'close_date' => $opportunity->close_date
                         ? Carbon::parse($opportunity->close_date)
                         : null,
+                    'created_at' => $opportunity->created_at
+                        ? Carbon::parse($opportunity->created_at)
+                        : null,
                     'product' => $product,
                 ]);
             }
@@ -919,7 +939,8 @@ class DashboardController extends Controller
         string $like,
         ?array $periodRange,
         array $categoryLower,
-        ?string $salesId
+        ?string $salesId,
+        string $stageFilter = ''
     ): array {
         // 1. Tren penjualan — 12 bulan terakhir, mengikuti filter kategori, mengabaikan periode.
         $trendStart = Carbon::now()->startOfMonth()->subMonthsNoOverflow(11);
@@ -929,16 +950,20 @@ class DashboardController extends Controller
             $like,
             [$trendStart, $trendEnd],
             $categoryLower,
-            $salesId
+            $salesId,
+            $stageFilter
         );
 
         $monthlyTotal = [];
         $monthlyMargin = [];
         foreach ($trendRows as $row) {
-            if (! $row['close_date']) {
+            $date = $stageFilter !== '' && $stageFilter !== Opportunity::WON_STAGE
+                ? ($row['created_at'] ?? $row['close_date'])
+                : ($row['close_date'] ?? $row['created_at']);
+            if (! $date) {
                 continue;
             }
-            $key = $row['close_date']->format('Y-m');
+            $key = $date->format('Y-m');
             $monthlyTotal[$key] = ($monthlyTotal[$key] ?? 0) + (float) ($row['product']['subtotal'] ?? 0);
             $monthlyMargin[$key] = ($monthlyMargin[$key] ?? 0) + (float) ($row['product']['margin'] ?? 0);
         }
@@ -955,7 +980,7 @@ class DashboardController extends Controller
         }
 
         // 2. Top produk & komposisi kategori — satu kali baca untuk periode terpilih.
-        $periodRows = $this->catalogWonProductRows($needle, $like, $periodRange, [], $salesId);
+        $periodRows = $this->catalogWonProductRows($needle, $like, $periodRange, [], $salesId, $stageFilter);
 
         // 2a. Top produk — mengikuti filter kategori DAN periode.
         $productTotals = [];

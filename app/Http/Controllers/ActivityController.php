@@ -96,8 +96,9 @@ class ActivityController extends Controller
     {
         $this->authorizeActivityManagement();
 
+        $now = \Illuminate\Support\Carbon::now();
         return view('activities.create', $this->formData() + [
-            'activity' => new Activity(['type' => 'followup', 'priority' => 'normal', 'status' => 'planned']),
+            'activity' => new Activity(['type' => 'followup', 'priority' => 'normal', 'status' => 'planned', 'starts_at' => $now, 'ends_at' => $now->copy()->addHours(2)]),
             'presetAccount' => $request->get('account_id'),
             'presetLead' => $request->get('lead_id'),
         ]);

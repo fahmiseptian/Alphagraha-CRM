@@ -39,17 +39,22 @@
             <ul class="divide-y divide-slate-50">
                 @foreach ($entries as $entry)
                     @php
-                        $catalogUrl = route('dashboard.catalog', array_filter([
+                        $canOpenCatalog = auth()->user()->canViewCatalogDashboard();
+                        $catalogUrl = $canOpenCatalog ? route('dashboard.catalog', array_filter([
                             'type' => $type,
                             'name' => $entry['name'],
                             'leaderboard_period' => $leaderboardPeriod,
                             'period' => $period,
                             'sales' => $selectedSalesId,
                             'catalog_sort' => $catalogSort ?? null,
-                        ], fn ($value) => filled($value)));
+                        ], fn ($value) => filled($value))) : null;
                     @endphp
                     <li>
-                        <a href="{{ $catalogUrl }}" class="crm-leaderboard-table__row" title="Lihat opportunity {{ $entry['name'] }}">
+                        @if ($catalogUrl)
+                            <a href="{{ $catalogUrl }}" class="crm-leaderboard-table__row" title="Lihat opportunity {{ $entry['name'] }}">
+                        @else
+                            <div class="crm-leaderboard-table__row">
+                        @endif
                             @if ($entry['rank'] === 1)
                                 <span class="crm-leaderboard-rank crm-leaderboard-rank--gold crm-leaderboard-rank--sm">{{ $entry['rank'] }}</span>
                             @elseif ($entry['rank'] === 2)
@@ -70,7 +75,11 @@
                             <span class="crm-leaderboard-table__value" title="{{ money($entry['won_total']) }}">
                                 {{ money_compact($entry['won_total']) }}
                             </span>
-                        </a>
+                        @if ($catalogUrl)
+                            </a>
+                        @else
+                            </div>
+                        @endif
                     </li>
                 @endforeach
             </ul>

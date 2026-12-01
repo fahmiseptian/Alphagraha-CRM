@@ -12,6 +12,7 @@
             <input type="hidden" name="type" value="{{ $type }}">
             <input type="hidden" name="name" value="{{ $name }}">
             @if ($selectedSalesId)<input type="hidden" name="sales" value="{{ $selectedSalesId }}">@endif
+            @if ($stageFilter !== '')<input type="hidden" name="stage" value="{{ $stageFilter }}">@endif
             @if (! empty($indexQuery['catalog_sort']))<input type="hidden" name="catalog_sort" value="{{ $indexQuery['catalog_sort'] }}">@endif
             @if (! empty($indexQuery['q']))<input type="hidden" name="q" value="{{ $indexQuery['q'] }}">@endif
             @foreach ($selectedCategories as $selectedCategory)
@@ -36,7 +37,6 @@
     </p>
 @endif
 
-@if ($type === 'brand' && $availableCategories->isNotEmpty())
     <div class="mb-4 rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
         <form method="GET" action="{{ route('dashboard.catalog') }}" class="flex flex-wrap items-end gap-3">
             <input type="hidden" name="type" value="{{ $type }}">
@@ -45,42 +45,62 @@
             @if ($selectedSalesId)<input type="hidden" name="sales" value="{{ $selectedSalesId }}">@endif
             @if (! empty($indexQuery['catalog_sort']))<input type="hidden" name="catalog_sort" value="{{ $indexQuery['catalog_sort'] }}">@endif
             @if (! empty($indexQuery['q']))<input type="hidden" name="q" value="{{ $indexQuery['q'] }}">@endif
-            <div class="min-w-[260px] flex-1">
-                <label class="crm-label">Kategori</label>
-                <select name="categories[]" multiple class="select2 select2-search w-full" data-auto-submit
-                        data-placeholder="— Semua kategori —">
-                    @foreach ($availableCategories as $categoryName)
-                        <option value="{{ $categoryName }}" @selected($selectedCategories->contains($categoryName))>
-                            {{ $categoryName }}
+            @if ($type === 'brand' && $availableCategories->isNotEmpty())
+                <div class="min-w-[260px] flex-1">
+                    <label class="crm-label">Kategori</label>
+                    <select name="categories[]" multiple class="select2 select2-search w-full" data-auto-submit
+                            data-placeholder="— Semua kategori —">
+                        @foreach ($availableCategories as $categoryName)
+                            <option value="{{ $categoryName }}" @selected($selectedCategories->contains($categoryName))>
+                                {{ $categoryName }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="mt-1 text-xs text-slate-400">
+                        Pilih satu atau beberapa kategori. Tabel dan kartu statistik mengikuti pilihan ini.
+                    </p>
+                </div>
+            @endif
+            <div class="w-full sm:w-56">
+                <label class="crm-label">Status Opportunity</label>
+                <select name="stage" onchange="this.form.submit()" class="crm-field">
+                    <option value="">— Semua status —</option>
+                    @foreach ($stages as $stageOption)
+                        <option value="{{ $stageOption }}" @selected($stageFilter === $stageOption)>
+                            {{ $stageOption }}
                         </option>
                     @endforeach
                 </select>
-                <p class="mt-1 text-xs text-slate-400">
-                    Pilih satu atau beberapa kategori. Tabel dan kartu statistik mengikuti pilihan ini.
-                </p>
+                @if ($type === 'brand' && $availableCategories->isNotEmpty())
+                    <p class="mt-1 text-xs text-transparent select-none">.</p>
+                @endif
             </div>
-            @if ($selectedCategories->isNotEmpty())
+            @if ($selectedCategories->isNotEmpty() || $stageFilter !== '')
                 <a href="{{ route('dashboard.catalog', array_filter([
                         'type' => $type,
                         'name' => $name,
                         'leaderboard_period' => $period,
                         'sales' => $selectedSalesId,
+                        'catalog_sort' => $indexQuery['catalog_sort'] ?? null,
+                        'q' => $indexQuery['q'] ?? null,
                     ])) }}"
-                   class="mb-5 inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50">
+                   class="mb-1 inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">
                     <i class="bi bi-x-lg text-[10px]"></i> Reset filter
                 </a>
             @endif
         </form>
-        @if ($selectedCategories->isNotEmpty())
+        @if ($selectedCategories->isNotEmpty() || $stageFilter !== '')
             <p class="mt-2 text-xs text-slate-500">
                 Filter aktif:
+                @if ($stageFilter !== '')
+                    <span class="ml-1 inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">Status: {{ $stageFilter }}</span>
+                @endif
                 @foreach ($selectedCategories as $selectedCategory)
                     <span class="ml-1 inline-flex items-center rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-700">{{ $selectedCategory }}</span>
                 @endforeach
             </p>
         @endif
     </div>
-@endif
 
 <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
     <x-stat-card title="Jumlah Oppti" :value="number_format($totals['oppti_count'] ?? 0)" icon="bi-briefcase" color="slate"
@@ -363,7 +383,18 @@
                         options: Object.assign({}, baseOptions, {
                             indexAxis: 'y',
                             plugins: Object.assign({}, baseOptions.plugins, {
-                                legend: { display: false }
+                                legend: { display: false },
+                                tooltip: {
+                                    callbacks: {
+                                        title: function (items) {
+                                            return items.length ? (items[0].label || '') : '';
+                                        },
+                                        label: function (ctx) {
+                                            var label = ctx.dataset.label ? ctx.dataset.label + ': ' : '';
+                                            return label + rupiah(ctx.parsed.x !== undefined ? ctx.parsed.x : ctx.parsed);
+                                        }
+                                    }
+                                }
                             }),
                             scales: {
                                 x: {
@@ -371,7 +402,16 @@
                                     ticks: { callback: function (value) { return rupiahShort(value); }, font: { size: 10 } },
                                     grid: { color: 'rgba(148, 163, 184, 0.15)' }
                                 },
-                                y: { ticks: { font: { size: 10 } }, grid: { display: false } }
+                                y: {
+                                    ticks: {
+                                        font: { size: 10 },
+                                        callback: function (value) {
+                                            var label = this.getLabelForValue(value) || '';
+                                            return label.length > 14 ? label.slice(0, 14) + '...' : label;
+                                        }
+                                    },
+                                    grid: { display: false }
+                                }
                             }
                         })
                     });

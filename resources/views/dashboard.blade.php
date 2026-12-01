@@ -483,7 +483,7 @@
     </x-card>
 </div>
 
-@if (auth()->user()->isSuperAdmin())
+@if (auth()->user()->isSuperAdmin() || auth()->user()->isSales())
     <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         @include('dashboard._catalog-leaderboard', [
             'title' => 'Leaderboard Brand',

@@ -785,7 +785,7 @@
                                             </tr>
                                             <tr>
                                                 <td class="py-2 pr-3 font-medium text-slate-600">
-                                                    Modal ongkir
+                                                    Ongkir
                                                     <span
                                                         class="block text-[10px] font-normal normal-case tracking-normal text-slate-400">Per
                                                         satuan, mengurangi margin</span>
