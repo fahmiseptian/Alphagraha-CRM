@@ -464,12 +464,11 @@
                             Kode SO <span class="font-normal text-slate-400">(opsional)</span>
                         </label>
                         @php
-                            // Semua SO complete (per SO, tidak digabung per opportunity).
-                            $soOptions = collect($summary['sales_orders'] ?? [])
+                            // Seluruh SO yang dimiliki sales (complete maupun belum complete).
+                            $soOptions = collect($summary['sales_orders_all'] ?? [])
                                 ->map(fn ($r) => ['number' => $r['number']])
                                 ->concat(
-                                    collect($summary['sales_orders_all'] ?? [])
-                                        ->filter(fn ($r) => ! empty($r['is_complete']))
+                                    collect($summary['sales_orders'] ?? [])
                                         ->map(fn ($r) => ['number' => $r['number']])
                                 )
                                 ->unique('number')
@@ -486,7 +485,7 @@
                                 </option>
                             @endforeach
                         </select>
-                        <p class="mt-1 text-[11px] text-slate-400">Pilih dari Sales Order Complete. Jika dipilih, margin SO berkurang sesuai nominal.</p>
+                        <p class="mt-1 text-[11px] text-slate-400">Pilih dari Sales Order milik sales ini. Jika dipilih, margin SO berkurang sesuai nominal.</p>
                         @error('so_code')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                     </div>
                     <div>

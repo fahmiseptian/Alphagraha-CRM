@@ -21,6 +21,7 @@ class Activity extends Model implements HasMedia
 
     protected $fillable = [
         'type', 'subject', 'description', 'account_id', 'contact_id', 'location', 'lead_id', 'quotation_id',
+        'brand_id', 'vendor_id', 'vendor_pic_id',
         'status', 'priority', 'due_at', 'starts_at', 'ends_at', 'reminder_at', 'completed_at',
         'assigned_to', 'created_by',
         'approval_status', 'approved_by', 'approved_at', 'approval_note',
@@ -88,6 +89,21 @@ class Activity extends Model implements HasMedia
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class, 'contact_id');
+    }
+
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class, 'brand_id');
+    }
+
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(Vendor::class, 'vendor_id');
+    }
+
+    public function vendorPic(): BelongsTo
+    {
+        return $this->belongsTo(VendorPic::class, 'vendor_pic_id');
     }
 
     public function lead(): BelongsTo

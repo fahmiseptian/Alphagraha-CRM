@@ -33,11 +33,13 @@ class UserProfile extends Model
         'signature_agc_path', 'signature_eps_path', 'signature_psi_path',
         'job_position', 'sales_code',
         'sales_target', 'sales_target_period', 'sales_target_deadline',
+        'whatsapp_number', 'notification_sync_enabled',
     ];
 
     protected $casts = [
         'sales_target' => 'float',
         'sales_target_deadline' => 'date',
+        'notification_sync_enabled' => 'boolean',
     ];
 
     public static function ensureForUser(string $userId, bool $isSales = true, ?string $appRole = null): self

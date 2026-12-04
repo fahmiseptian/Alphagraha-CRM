@@ -52,7 +52,7 @@ class NotificationService
             }
         }
 
-        return CrmNotification::query()->create([
+        $notification = CrmNotification::query()->create([
             'user_id' => $userId,
             'type' => $type,
             'title' => $title,
@@ -62,6 +62,37 @@ class NotificationService
             'data' => $data,
             'show_popup' => $showPopup,
         ]);
+
+        $this->sendWhatsAppCopyIfEnabled($notification);
+
+        return $notification;
+    }
+
+    protected function sendWhatsAppCopyIfEnabled(CrmNotification $notification): void
+    {
+        $user = User::query()->with('profile')->whereKey($notification->user_id)->first();
+        $profile = $user?->profile;
+        $phone = trim((string) ($profile?->whatsapp_number ?? ''));
+
+        if (! $user || ! $profile?->notification_sync_enabled || $phone === '') {
+            return;
+        }
+
+        app(WebhookNotificationService::class)->sendWhatsApp(
+            event: 'notification.'.$notification->type,
+            title: $notification->title,
+            message: trim((string) ($notification->body ?? '').($notification->link ? "\n\nLink: ".$notification->link : '')),
+            recipient: [
+                'wa_name' => $user->display_name ?: $user->name,
+                'phone' => $phone,
+            ],
+            data: [
+                'notification_id' => $notification->id,
+                'type' => $notification->type,
+                'link' => $notification->link,
+                'data' => $notification->data ?? [],
+            ],
+        );
     }
 
     /**

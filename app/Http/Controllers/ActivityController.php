@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ScopesToUser;
 use App\Models\Activity;
+use App\Models\Brand;
 use App\Models\Espo\Account;
 use App\Models\Espo\Contact;
 use App\Models\Espo\EspoUser;
 use App\Models\User;
+use App\Models\Vendor;
+use App\Models\VendorPic;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -94,11 +97,16 @@ class ActivityController extends Controller
 
     public function create(Request $request)
     {
-        $this->authorizeActivityManagement();
+        $this->authorizeActivityManagement(true);
 
         $now = \Illuminate\Support\Carbon::now();
+        $type = $request->string('type')->toString();
+        if (! array_key_exists($type, Activity::TYPES)) {
+            $type = 'followup';
+        }
+
         return view('activities.create', $this->formData() + [
-            'activity' => new Activity(['type' => 'followup', 'priority' => 'normal', 'status' => 'planned', 'starts_at' => $now, 'ends_at' => $now->copy()->addHours(2)]),
+            'activity' => new Activity(['type' => $type, 'priority' => 'normal', 'status' => 'planned', 'starts_at' => $now, 'ends_at' => $now->copy()->addHours(2)]),
             'presetAccount' => $request->get('account_id'),
             'presetLead' => $request->get('lead_id'),
         ]);
@@ -118,7 +126,7 @@ class ActivityController extends Controller
 
     public function store(Request $request)
     {
-        $this->authorizeActivityManagement();
+        $this->authorizeActivityManagement(true);
 
         $data = $this->validateData($request);
         $data['created_by'] = auth()->id();
@@ -283,9 +291,9 @@ class ActivityController extends Controller
             'type' => ['required', Rule::in(array_keys(Activity::TYPES))],
             'subject' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'account_id' => ['required', 'string', Rule::exists('account', 'id')->where('deleted', 0)],
+            'account_id' => [Rule::requiredIf($request->input('type') !== Activity::TYPE_EVENT_TRAINING), 'nullable', 'string', Rule::exists('account', 'id')->where('deleted', 0)],
             'contact_id' => [
-                'required', 'string',
+                Rule::requiredIf($request->input('type') !== Activity::TYPE_EVENT_TRAINING), 'nullable', 'string',
                 Rule::exists('contact', 'id')->where('deleted', 0)->where('account_id', $request->input('account_id')),
             ],
             'location' => ['required', 'string', 'max:255'],
@@ -297,7 +305,25 @@ class ActivityController extends Controller
             'ends_at' => ['required', 'date', 'after_or_equal:starts_at'],
             'reminder_at' => ['nullable', 'date'],
             'assigned_to' => ['nullable', Rule::exists('user', 'id')->where('deleted', 0)],
+            'brand_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', 'exists:crm_brands,id'],
+            'vendor_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', 'exists:crm_vendors,id'],
+            'vendor_pic_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', Rule::exists('crm_vendor_pics', 'id')->where('vendor_id', $request->input('vendor_id'))],
         ]);
+
+        if (! $this->isSuperAdmin()) {
+            $data['assigned_to'] = auth()->id();
+        }
+
+        if ($data['type'] === Activity::TYPE_EVENT_TRAINING) {
+            $data['account_id'] = null;
+            $data['contact_id'] = null;
+        } else {
+            $data['brand_id'] = $data['vendor_id'] = $data['vendor_pic_id'] = null;
+        }
+
+        if ($data['type'] === Activity::TYPE_EVENT_TRAINING) {
+            return $data;
+        }
 
         $accountQuery = Account::query()->whereKey($request->input('account_id'));
         if ($this->isAdmin()) {
@@ -325,13 +351,16 @@ class ActivityController extends Controller
             ->with(['emailAddresses', 'phoneNumbers'])
             ->orderBy('first_name')->get(['id', 'account_id', 'first_name', 'last_name', 'name', 'job_role']);
 
-        $users = $this->isAdmin()
+        $users = $this->isSuperAdmin()
             ? User::internalActive()->orderBy('name')->get(['id', 'name'])
             : User::whereKey(auth()->id())->get(['id', 'name']);
 
         return [
             'accounts' => $accounts,
             'contacts' => $contacts,
+            'brands' => Brand::query()->active()->ordered()->get(['id', 'name']),
+            'vendors' => Vendor::query()->active()->ordered()->get(['id', 'name']),
+            'vendorPics' => VendorPic::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'vendor_id', 'name', 'job_role']),
             'users' => $users,
             'filterAccountsByAssignee' => $this->isAdmin(),
             'types' => Activity::TYPES,
@@ -346,8 +375,12 @@ class ActivityController extends Controller
         }
     }
 
-    protected function authorizeActivityManagement(): void
+    protected function authorizeActivityManagement(bool $creating = false): void
     {
+        if ($creating) {
+            return;
+        }
+
         abort_if(auth()->user()?->isFinance(), 403, 'Finance hanya dapat melihat activity.');
     }
 

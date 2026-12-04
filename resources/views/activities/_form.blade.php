@@ -1,4 +1,7 @@
-@php $isCreate = ($method ?? 'POST') === 'POST'; @endphp
+@php
+    $isCreate = ($method ?? 'POST') === 'POST';
+    $isEventTraining = old('type', $activity->type) === \App\Models\Activity::TYPE_EVENT_TRAINING;
+@endphp
 <x-card>
     <form method="POST" action="{{ $action }}" class="space-y-5" @if ($isCreate) id="activity-create-form" @endif>
         @csrf
@@ -38,18 +41,18 @@
         </div>
 
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div>
-                <label class="crm-label">Customer <span class="text-red-500">*</span></label>
-                <select name="account_id" id="activity-account" required class="select2 w-full" data-placeholder="Pilih customer">
+            <div class="{{ $isEventTraining ? 'hidden' : '' }}">
+                <label class="crm-label" id="activity-account-label">{{ $isEventTraining ? '' : 'Customer' }} @unless ($isEventTraining)<span class="text-red-500">*</span>@endunless</label>
+                <select name="account_id" id="activity-account" {{ $isEventTraining ? '' : 'required' }} class="select2 w-full" data-placeholder="Pilih customer">
                     <option value="">Pilih customer dahulu</option>
                     @foreach ($accounts as $acc)
                         <option value="{{ $acc->id }}" data-assigned-sales="{{ $acc->assigned_user_id }}" @selected(old('account_id', $activity->account_id ?? ($presetAccount ?? null)) === $acc->id)>{{ $acc->name }}</option>
                     @endforeach
                 </select>
             </div>
-            <div>
+            <div class="{{ $isEventTraining ? 'hidden' : '' }}">
                 <div class="mb-1 flex items-center justify-between gap-2">
-                    <label class="crm-label mb-0">PIC Customer <span class="text-red-500">*</span></label>
+                    <label class="crm-label mb-0" id="activity-contact-label">{{ $isEventTraining ? '' : 'PIC Customer' }} @unless ($isEventTraining)<span class="text-red-500">*</span>@endunless</label>
                     @if (auth()->user()?->canCreateCustomerContact())
                         <a id="activity-add-contact" href="{{ route('contacts.create') }}" target="_blank" rel="noopener"
                            class="hidden whitespace-nowrap text-xs font-medium text-brand-600 hover:underline">
@@ -57,7 +60,7 @@
                         </a>
                     @endif
                 </div>
-                <select name="contact_id" id="" required class="select2 w-full" data-placeholder="Pilih customer terlebih dahulu">
+                <select name="contact_id" id="activity-contact" {{ $isEventTraining ? '' : 'required' }} class="select2 w-full" data-placeholder="Pilih customer terlebih dahulu">
                     <option value="">Pilih customer terlebih dahulu</option>
                     @foreach ($contacts as $contact)
                         <option value="{{ $contact->id }}" data-account="{{ $contact->account_id }}"
@@ -66,13 +69,43 @@
                         </option>
                     @endforeach
                 </select>
-                <p class="mt-1 text-xs text-slate-400">PIC mengikuti daftar Contact pada customer yang dipilih.</p>
+                <p id="activity-contact-help" class="mt-1 text-xs text-slate-400 {{ $isEventTraining ? 'hidden' : '' }}">PIC mengikuti daftar Contact pada customer yang dipilih.</p>
             </div>
             <div>
                 <label class="crm-label">Assigned to</label>
                 <select name="assigned_to" id="activity-assigned-to" class="select2 w-full">
                     @foreach ($users as $u)
-                        <option value="{{ $u->id }}" @selected(old('assigned_to', $activity->assigned_to ?? auth()->id()) == $u->id)>{{ $u->display_name }}</option>
+                        <option value="{{ $u->id }}" data-user-role="{{ $u->role }}" @selected(old('assigned_to', $activity->assigned_to ?? auth()->id()) == $u->id)>{{ $u->display_name }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+
+        <div id="activity-event-partners" class="{{ $isEventTraining ? '' : 'hidden' }} grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+                <label class="crm-label">Brand <span class="text-red-500">*</span></label>
+                <select name="brand_id" id="activity-brand" class="select2 w-full" data-placeholder="Pilih brand">
+                    <option value="">Pilih brand</option>
+                    @foreach ($brands as $brand)
+                        <option value="{{ $brand->id }}" @selected((string) old('brand_id', $activity->brand_id) === (string) $brand->id)>{{ $brand->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="crm-label">Vendor <span class="text-red-500">*</span></label>
+                <select name="vendor_id" id="activity-vendor" class="select2 w-full" data-placeholder="Pilih vendor">
+                    <option value="">Pilih vendor</option>
+                    @foreach ($vendors as $vendor)
+                        <option value="{{ $vendor->id }}" @selected((string) old('vendor_id', $activity->vendor_id) === (string) $vendor->id)>{{ $vendor->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="crm-label">PIC Vendor <span class="text-red-500">*</span></label>
+                <select name="vendor_pic_id" id="activity-vendor-pic" class="select2 w-full" data-placeholder="Pilih vendor terlebih dahulu">
+                    <option value="">Pilih vendor terlebih dahulu</option>
+                    @foreach ($vendorPics as $pic)
+                        <option value="{{ $pic->id }}" data-vendor="{{ $pic->vendor_id }}" @selected((string) old('vendor_pic_id', $activity->vendor_pic_id) === (string) $pic->id)>{{ $pic->name }}{{ $pic->job_role ? ' · '.$pic->job_role : '' }}</option>
                     @endforeach
                 </select>
             </div>
@@ -142,6 +175,89 @@
 
 <script>
 (function () {
+    const initActivityTypeSwitcher = function () {
+    const type = document.getElementById('activity-type');
+    const partners = document.getElementById('activity-event-partners');
+    const accountLabel = document.getElementById('activity-account-label');
+    const contactLabel = document.getElementById('activity-contact-label');
+    const contactHelp = document.getElementById('activity-contact-help');
+    const account = document.getElementById('activity-account');
+    const contact = document.getElementById('activity-contact');
+    const vendor = document.getElementById('activity-vendor');
+    const vendorPic = document.getElementById('activity-vendor-pic');
+    const assigned = document.getElementById('activity-assigned-to');
+    if (!type || !partners || !account || !contact || !vendor || !vendorPic || !assigned) return;
+    const accountOptions = Array.from(account.options).slice(1).map(option => option.cloneNode(true));
+    const vendorPicOptions = Array.from(vendorPic.options).slice(1).map(option => option.cloneNode(true));
+    const reloadOnTypeChange = function () {
+        const url = new URL(window.location.href);
+        url.searchParams.set('type', type.value);
+        window.location.assign(url.toString());
+    };
+    const sync = function () {
+        const event = type.value === 'event_training'
+            || type.options[type.selectedIndex]?.textContent.trim() === 'Event/Training';
+        partners.classList.toggle('hidden', !event);
+        account.closest('div').classList.toggle('hidden', event);
+        contact.closest('div').classList.toggle('hidden', event);
+        account.required = !event;
+        contact.required = !event;
+        vendor.required = event;
+        vendorPic.required = event;
+        if (accountLabel) accountLabel.innerHTML = event ? '' : 'Customer <span class="text-red-500">*</span>';
+        if (contactLabel) contactLabel.innerHTML = event ? '' : 'PIC Customer <span class="text-red-500">*</span>';
+        if (contactHelp) contactHelp.classList.toggle('hidden', event);
+        const vendorId = vendor.value;
+        const options = vendorPicOptions.filter(o => o.dataset.vendor === vendorId);
+        const selected = options.some(o => o.value === vendorPic.value) ? vendorPic.value : '';
+        if (window.CrmSelect2) window.CrmSelect2.setOptions(vendorPic, options.map(o => ({id: o.value, text: o.textContent.trim()})), selected, vendorId ? 'Pilih PIC vendor' : 'Pilih vendor terlebih dahulu');
+    };
+    const syncAccounts = function () {
+        const selectedAssigned = assigned.options[assigned.selectedIndex];
+        const isSales = selectedAssigned?.dataset.userRole === 'sales';
+        const assignedId = assigned.value;
+        const selectedAccount = account.value;
+        const available = isSales
+            ? accountOptions.filter(option => option.dataset.assignedSales === assignedId)
+            : accountOptions;
+        const selected = available.some(option => option.value === selectedAccount) ? selectedAccount : '';
+        if (window.CrmSelect2) {
+            window.CrmSelect2.setOptions(account, available.map(option => ({
+                id: option.value,
+                text: option.textContent.trim(),
+            })), selected, isSales ? 'Customer sales ini' : 'Pilih customer');
+        } else {
+            account.replaceChildren(new Option(isSales ? 'Customer sales ini' : 'Pilih customer', '', false, false), ...available.map(option => option.cloneNode(true)));
+            account.value = selected;
+            account.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    };
+    if (window.jQuery) {
+        window.jQuery(type).on('change', sync);
+        window.jQuery(type).on('change', reloadOnTypeChange);
+        window.jQuery(vendor).on('change', sync);
+        window.jQuery(assigned).on('change', syncAccounts);
+    } else {
+        type.addEventListener('change', sync);
+        type.addEventListener('change', reloadOnTypeChange);
+        vendor.addEventListener('change', sync);
+        assigned.addEventListener('change', syncAccounts);
+    }
+    syncAccounts();
+    sync();
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initActivityTypeSwitcher);
+    } else {
+        initActivityTypeSwitcher();
+    }
+})();
+</script>
+
+<script>
+(function () {
+    const initContactSwitcher = function () {
     const account = document.getElementById('activity-account');
     const contact = document.getElementById('activity-contact');
     const addContact = document.getElementById('activity-add-contact');
@@ -178,6 +294,13 @@
         account.addEventListener('change', syncContacts);
     }
     syncContacts();
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initContactSwitcher);
+    } else {
+        initContactSwitcher();
+    }
 })();
 </script>
 

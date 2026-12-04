@@ -30,12 +30,17 @@ class ProfileController extends Controller
 
         $validated = $request->validate([
             'job_position' => ['nullable', 'string', 'max:255'],
+            'whatsapp_number' => ['nullable', 'string', 'max:32', 'regex:/^[0-9+()\-\s]{6,32}$/'],
+            'notification_sync_enabled' => ['nullable', 'boolean'],
             'current_password' => ['nullable', 'required_with:password'],
             'password' => ['nullable', 'confirmed', Password::min(6)],
         ]);
 
         $profile = UserProfile::ensureForUser($user->id, $user->isSales());
         $profile->job_position = $validated['job_position'] ?? null;
+        $profile->whatsapp_number = $validated['whatsapp_number'] ?? null;
+        $profile->notification_sync_enabled = $request->boolean('notification_sync_enabled')
+            && filled($profile->whatsapp_number);
         $profile->save();
 
         if (! $request->filled('password')) {
