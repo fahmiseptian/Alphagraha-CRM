@@ -1,5 +1,7 @@
 @php
     $accept = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.zip';
+    $canManageMedia = ! auth()->user()->isFinance()
+        && (auth()->user()->isAdmin() || $activity->assigned_to === auth()->id() || $activity->created_by === auth()->id());
 @endphp
 
 <x-card :padding="false" class="mt-6">
@@ -17,15 +19,17 @@
                         <i class="bi {{ $collection === 'invitation' ? 'bi-envelope-paper' : 'bi-camera' }} mr-1 text-slate-400"></i>
                         {{ $label }}
                     </h4>
-                    <form method="POST" action="{{ route('activities.media.store', $activity) }}" enctype="multipart/form-data" class="flex items-center gap-2">
-                        @csrf
-                        <input type="hidden" name="collection" value="{{ $collection }}">
-                        <input type="file" name="file" id="activity-media-{{ $collection }}" class="hidden" accept="{{ $accept }}" onchange="this.form.submit()">
-                        <button type="button" onclick="document.getElementById('activity-media-{{ $collection }}').click()" class="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-600 hover:bg-brand-100" title="Unggah {{ strtolower($label) }}">
-                            <i class="bi bi-plus-lg"></i>
-                            <span class="hidden sm:inline">Unggah</span>
-                        </button>
-                    </form>
+                    @if ($canManageMedia)
+                        <form method="POST" action="{{ route('activities.media.store', $activity) }}" enctype="multipart/form-data" class="flex items-center gap-2">
+                            @csrf
+                            <input type="hidden" name="collection" value="{{ $collection }}">
+                            <input type="file" name="file" id="activity-media-{{ $collection }}" class="hidden" accept="{{ $accept }}" onchange="this.form.submit()">
+                            <button type="button" onclick="document.getElementById('activity-media-{{ $collection }}').click()" class="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-600 hover:bg-brand-100" title="Unggah {{ strtolower($label) }}">
+                                <i class="bi bi-plus-lg"></i>
+                                <span class="hidden sm:inline">Unggah</span>
+                            </button>
+                        </form>
+                    @endif
                 </div>
 
                 @if ($items->count())
@@ -46,10 +50,12 @@
                                     <a href="{{ $media->getUrl() }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-brand-600 hover:underline" title="{{ $media->file_name }}">{{ $media->file_name }}</a>
                                     <p class="mt-0.5 text-xs text-slate-400">{{ $media->created_at?->translatedFormat('d M Y H:i') }}</p>
                                 </div>
-                                <form method="POST" action="{{ route('activities.media.destroy', [$activity, $media]) }}" onsubmit="return confirm('Hapus media ini?')" class="shrink-0">
-                                    @csrf @method('DELETE')
-                                    <button class="rounded p-1 text-red-500 hover:bg-red-50" title="Hapus"><i class="bi bi-trash text-sm"></i></button>
-                                </form>
+                                @if ($canManageMedia)
+                                    <form method="POST" action="{{ route('activities.media.destroy', [$activity, $media]) }}" onsubmit="return confirm('Hapus media ini?')" class="shrink-0">
+                                        @csrf @method('DELETE')
+                                        <button class="rounded p-1 text-red-500 hover:bg-red-50" title="Hapus"><i class="bi bi-trash text-sm"></i></button>
+                                    </form>
+                                @endif
                             </li>
                         @endforeach
                     </ul>

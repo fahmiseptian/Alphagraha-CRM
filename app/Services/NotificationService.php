@@ -844,6 +844,44 @@ class NotificationService
     }
 
     /**
+     * Beri tahu sales penerima assignment dan seluruh user Join With saat activity dibuat.
+     */
+    public function notifyActivityAssigned(Activity $activity, array $participantIds = []): void
+    {
+        $recipientIds = collect([$activity->assigned_to])
+            ->merge($participantIds)
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($recipientIds->isEmpty()) {
+            return;
+        }
+
+        $creatorName = $activity->creator?->display_name ?: $this->actorName($activity->created_by);
+        $typeLabel = Activity::TYPES[$activity->type] ?? $activity->type;
+        $body = $creatorName.' membuat '.$typeLabel.' "'.$activity->subject.'" dan menugaskannya kepada Anda.';
+
+        foreach ($recipientIds as $userId) {
+            $this->notify(
+                $userId,
+                CrmNotification::TYPE_ACTIVITY_ASSIGNED,
+                'Activity baru: '.$activity->subject,
+                $body,
+                route('activities.edit', $activity),
+                showPopup: true,
+                uniqueKey: 'activity_assigned:'.$activity->id.':'.$userId,
+                data: [
+                    'activity_id' => $activity->id,
+                    'assigned_to' => $activity->assigned_to,
+                    'created_by' => $activity->created_by,
+                    'participant' => in_array($userId, $participantIds, true),
+                ],
+            );
+        }
+    }
+
+    /**
      * Bersihkan notifikasi activity lama yang dibuat sebelum waktunya (mis. "7 hari lagi").
      */
     protected function prunePrematureActivityNotifications(User $user): void

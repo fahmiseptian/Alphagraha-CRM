@@ -2,9 +2,20 @@
 @section('title', 'Lead Detail')
 
 @section('content')
+@php
+    $matchedAccountId = $lead->account_name
+        ? \App\Models\Espo\Account::query()
+            ->where('deleted', 0)
+            ->where('name', $lead->account_name)
+            ->value('id')
+        : null;
+@endphp
 <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
     <a href="{{ route('leads.index') }}" class="crm-back"><i class="bi bi-arrow-left"></i> Back to list</a>
-    <x-btn href="{{ route('leads.edit', $lead->id) }}" variant="secondary" icon="bi-pencil">Edit</x-btn>
+    <div class="flex flex-wrap items-center gap-2">
+        <x-btn href="{{ route('opportunities.create', array_filter(['account_id' => $matchedAccountId])) }}" icon="bi-plus-lg">Create Opportunity</x-btn>
+        <x-btn href="{{ route('leads.edit', $lead->id) }}" variant="secondary" icon="bi-pencil">Edit</x-btn>
+    </div>
 </div>
 
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">

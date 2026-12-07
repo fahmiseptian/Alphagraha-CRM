@@ -79,6 +79,15 @@
                     @endforeach
                 </select>
             </div>
+            <div>
+                <label class="crm-label">Join With</label>
+                <select name="join_with[]" id="activity-join-with" class="select2 w-full" multiple data-placeholder="Pilih user yang ikut">
+                    @foreach ($users as $u)
+                        <option value="{{ $u->id }}" @selected(in_array($u->id, old('join_with', $activity->exists ? $activity->participants->pluck('id')->all() : []), true))>{{ $u->display_name }}</option>
+                    @endforeach
+                </select>
+                <p class="mt-1 text-xs text-slate-400">Bisa memilih lebih dari satu user.</p>
+            </div>
         </div>
 
         <div id="activity-event-partners" class="{{ $isEventTraining ? '' : 'hidden' }} grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -213,21 +222,18 @@
         if (window.CrmSelect2) window.CrmSelect2.setOptions(vendorPic, options.map(o => ({id: o.value, text: o.textContent.trim()})), selected, vendorId ? 'Pilih PIC vendor' : 'Pilih vendor terlebih dahulu');
     };
     const syncAccounts = function () {
-        const selectedAssigned = assigned.options[assigned.selectedIndex];
-        const isSales = selectedAssigned?.dataset.userRole === 'sales';
-        const assignedId = assigned.value;
         const selectedAccount = account.value;
-        const available = isSales
-            ? accountOptions.filter(option => option.dataset.assignedSales === assignedId)
-            : accountOptions;
+        // Customer tetap mengikuti daftar milik pembuat Activity.
+        // Perubahan Assigned to hanya menentukan penerima Activity, bukan memfilter Customer.
+        const available = accountOptions;
         const selected = available.some(option => option.value === selectedAccount) ? selectedAccount : '';
         if (window.CrmSelect2) {
             window.CrmSelect2.setOptions(account, available.map(option => ({
                 id: option.value,
                 text: option.textContent.trim(),
-            })), selected, isSales ? 'Customer sales ini' : 'Pilih customer');
+            })), selected, 'Pilih customer');
         } else {
-            account.replaceChildren(new Option(isSales ? 'Customer sales ini' : 'Pilih customer', '', false, false), ...available.map(option => option.cloneNode(true)));
+            account.replaceChildren(new Option('Pilih customer', '', false, false), ...available.map(option => option.cloneNode(true)));
             account.value = selected;
             account.dispatchEvent(new Event('change', { bubbles: true }));
         }

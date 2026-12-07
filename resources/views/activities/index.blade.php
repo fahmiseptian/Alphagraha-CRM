@@ -4,9 +4,7 @@
 @section('content')
 <x-page-header title="Activities & Tasks" description="Follow-up schedule, reminders, and sales notes">
     <x-slot:actions>
-        @unless (auth()->user()->isFinance())
-            <x-btn href="{{ route('activities.create') }}" icon="bi-plus-lg">New Activity</x-btn>
-        @endunless
+        <x-btn href="{{ route('activities.create') }}" icon="bi-plus-lg">New Activity</x-btn>
     </x-slot:actions>
 </x-page-header>
 
@@ -85,10 +83,12 @@
                         </div>
                         <p class="mt-0.5 text-xs text-slate-400">
                             {{ $activity->typeLabel() }}
-                            @if ($activity->account) &middot; {{ $activity->account->name }} @endif
-                            @if ($activity->lead) &middot; {{ $activity->lead->full_name }} @endif
-                            @if ($activity->assignee) &middot; {{ $activity->assignee->name }} @endif
-                        </p>
+                             @if ($activity->account) &middot; {{ $activity->account->name }} @endif
+                             @if ($activity->lead) &middot; {{ $activity->lead->full_name }} @endif
+                             @if ($activity->assignee) &middot; {{ $activity->assignee->name }} @endif
+                             @if ($activity->creator) &middot; Dibuat oleh {{ $activity->creator->display_name ?? $activity->creator->name }} @endif
+                             @if ($activity->participants->isNotEmpty()) &middot; Join With: {{ $activity->participants->map(fn ($user) => $user->display_name ?? $user->name)->implode(', ') }} @endif
+                         </p>
                     </div>
                     <div class="hidden text-right sm:block">
                         @if ($activity->due_at)
@@ -123,9 +123,7 @@
     @else
         <x-empty-state icon="bi-calendar-check" title="No activities found" message="Create a new activity or follow-up.">
             <x-slot:action>
-                @unless (auth()->user()->isFinance())
-                    <x-btn href="{{ route('activities.create') }}" icon="bi-plus-lg">New Activity</x-btn>
-                @endunless
+                        <x-btn href="{{ route('activities.create') }}" icon="bi-plus-lg">New Activity</x-btn>
             </x-slot:action>
         </x-empty-state>
     @endif

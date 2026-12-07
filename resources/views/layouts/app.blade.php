@@ -136,9 +136,7 @@
                 if ($user->canManageExpenseCategories()) {
                     $nav[] = ['expense-categories.index', 'Kategori Biaya', 'bi-tags'];
                 }
-                if ($user->canCreateOpportunity() || $user->isAdmin() || $user->isFinance()) {
-                    $nav[] = ['activities.index', 'Activities', 'bi-calendar-check'];
-                }
+                $nav[] = ['activities.index', 'Activities', 'bi-calendar-check'];
                 if ($user->canCreateQuotation()) {
                     $nav[] = ['quotations.index', 'Quotations', 'bi-file-earmark-text'];
                 }

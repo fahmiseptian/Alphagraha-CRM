@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ScopesToUser;
 use App\Models\Activity;
+use App\Models\Espo\Account;
 use App\Models\Espo\EspoUser;
 use App\Models\Espo\Lead;
 use App\Models\Industry;
@@ -224,6 +225,47 @@ class LeadController extends Controller
             'statuses' => Lead::STATUSES,
             'salesUsers' => EspoUser::query()->activeRegular()->orderBy('name')->get(),
             'industries' => Industry::optionsForSelect($lead?->industry),
+            'accounts' => Account::query()
+                ->where('deleted', 0)
+                ->with('assignedUser:id,name,first_name,last_name,user_name')
+                ->orderBy('name')
+                ->get([
+                    'id',
+                    'name',
+                    'assigned_user_id',
+                    'industry',
+                    'website',
+                    'billing_address_street',
+                    'billing_address_city',
+                    'billing_address_state',
+                    'billing_address_postal_code',
+                    'billing_address_country',
+                ]),
         ];
+    }
+
+    public function reassignCustomer(Request $request)
+    {
+        $data = $request->validate([
+            'account_id' => ['required', 'string', Rule::exists('account', 'id')->where('deleted', 0)],
+            'assigned_user_id' => ['required', 'string', Rule::exists('user', 'id')->where('deleted', 0)],
+        ]);
+
+        if (! $this->isAdmin() && $data['assigned_user_id'] !== auth()->id()) {
+            abort(403, 'Anda hanya dapat memindahkan customer ke akun Anda sendiri.');
+        }
+
+        $account = Account::query()->where('deleted', 0)->findOrFail($data['account_id']);
+        $account->assigned_user_id = $data['assigned_user_id'];
+        $account->modified_at = Carbon::now()->format('Y-m-d H:i:s');
+        $account->save();
+
+        $sales = EspoUser::query()->find($data['assigned_user_id']);
+
+        return response()->json([
+            'ok' => true,
+            'assigned_user_id' => $account->assigned_user_id,
+            'assigned_user_name' => $sales?->display_name ?? 'Sales',
+        ]);
     }
 }

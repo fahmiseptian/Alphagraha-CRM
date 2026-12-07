@@ -91,28 +91,7 @@
     </div>
 
     <aside class="space-y-5">
-        @foreach (App\Models\Activity::MEDIA_COLLECTIONS as $collection => $label)
-            @php $items = $mediaByCollection[$collection] ?? collect(); @endphp
-            <x-card>
-                <h2 class="mb-3 text-sm font-semibold text-slate-800">{{ $label }} <span class="font-normal text-slate-400">({{ $items->count() }})</span></h2>
-                @if ($items->isNotEmpty())
-                    <div class="space-y-3">
-                        @foreach ($items as $media)
-                            @if (str_starts_with($media->mime_type ?? '', 'image/'))
-                                <a href="{{ $media->getUrl() }}" target="_blank" rel="noopener" class="block overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                                    <img src="{{ $media->getUrl() }}" alt="{{ $media->file_name }}" class="max-h-80 w-full object-contain">
-                                </a>
-                            @else
-                                <a href="{{ $media->getUrl() }}" target="_blank" rel="noopener" class="flex items-center gap-3 rounded-lg border border-slate-200 p-3 text-sm text-brand-700 hover:bg-slate-50"><i class="bi bi-file-earmark-text text-xl"></i><span class="min-w-0 truncate">{{ $media->file_name }}</span><i class="bi bi-box-arrow-up-right ml-auto"></i></a>
-                            @endif
-                            <p class="break-all text-xs text-slate-500">{{ $media->file_name }}</p>
-                        @endforeach
-                    </div>
-                @else
-                    <p class="text-sm text-slate-400">Belum ada {{ strtolower($label) }}.</p>
-                @endif
-            </x-card>
-        @endforeach
+        @include('activities._media')
     </aside>
 </div>
 @endsection

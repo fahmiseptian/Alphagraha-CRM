@@ -6,21 +6,24 @@
         $poCount = $opportunity->purchaseOrders->count();
         $currency = $opportunity->amount_currency ?: 'IDR';
         $customerName = $opportunity->account?->name;
-        $description = collect([$opportunity->name, $customerName])->filter()->implode(' · ');
-        $totalTransaksi = $opportunity->salesOrders->sum(function ($so) {
+        $salesName = $opportunity->assignedUser?->display_name;
+        $description = collect([$opportunity->name, $customerName, $salesName ? 'Sales: ' . $salesName : null])->filter()->implode(' · ');
+        $totalTransaksi = 0.0;
+        $totalDiskonTambahan = 0.0;
+        foreach ($opportunity->salesOrders as $so) {
             $payload = is_string($so->agc_payload)
                 ? json_decode($so->agc_payload, true)
                 : ($so->agc_payload ?? []);
 
-            return (float) ($payload['grand_total'] ?? 0);
-        });
+            $totalTransaksi += (float) ($payload['grand_total'] ?? 0);
+            $totalDiskonTambahan += (float) ($payload['discount_price'] ?? 0);
+        }
 
         if ($poCount > 0) {
             $description .= ' · ' . $poCount . ' PO · ' . money($totalTransaksi, $currency) . ' Sales Order';
-
-            $description .= ' · ' . $poCount . ' PO · ' . money($totalTransaksi, $currency) . ' Sales Order ';
-
-            $description .= ' · ' . $poCount . ' PO · ' . money($totalTransaksi, $currency) . ' Sales Order';
+            if ($totalDiskonTambahan > 0) {
+                $description .= ' · Diskon tambahan ' . money($totalDiskonTambahan, $currency);
+            }
 
             $statusPayment = $opportunity->salesOrders
                 ->map(function ($so) {

@@ -38,11 +38,19 @@ class ActivityController extends Controller
         $fromDate = $filters['from_date'] ?? '';
         $toDate = $filters['to_date'] ?? '';
 
-        $query = Activity::with(['account', 'contact.emailAddresses', 'contact.phoneNumbers', 'lead', 'assignee']);
+        $query = Activity::with(['account', 'contact.emailAddresses', 'contact.phoneNumbers', 'lead', 'assignee', 'creator', 'participants']);
 
         // Sales hanya melihat aktivitas miliknya.
         if (! $this->isAdmin() && ! auth()->user()?->isFinance()) {
-            $query->where('assigned_to', auth()->id());
+            $query->where(function ($activityQuery) use ($filter) {
+                $activityQuery
+                    ->where('assigned_to', auth()->id())
+                    ->orWhereHas('participants', fn ($participantQuery) => $participantQuery->whereKey(auth()->id()));
+
+                if ($filter === 'all') {
+                    $activityQuery->orWhere('created_by', auth()->id());
+                }
+            });
             $salesId = '';
         } elseif ($salesId !== '' && EspoUser::query()->activeSales()->whereKey($salesId)->exists()) {
             $query->where('assigned_to', $salesId);
@@ -114,7 +122,7 @@ class ActivityController extends Controller
 
     public function show(Activity $activity)
     {
-        $this->authorizeOwnership($activity);
+        $this->authorizeOwnership($activity, allowParticipant: true);
         $activity->load(['account', 'contact.emailAddresses', 'contact.phoneNumbers', 'lead', 'assignee', 'creator', 'approver']);
 
         return view('activities.show', [
@@ -131,12 +139,16 @@ class ActivityController extends Controller
         $data = $this->validateData($request);
         $data['created_by'] = auth()->id();
         $data['assigned_to'] = $data['assigned_to'] ?? auth()->id();
+        $participantIds = $data['join_with'] ?? [];
+        unset($data['join_with']);
         $data['due_at'] = $data['ends_at'] ?? null;
 
         $activity = new Activity($data);
         $activity->syncEventApproval(auth()->user());
         $activity->save();
+        $activity->participants()->sync($participantIds);
         $this->syncEventApprovalNotifications($activity);
+        app(NotificationService::class)->notifyActivityAssigned($activity, $participantIds);
 
         $calendarUrl = $activity->googleCalendarUrl();
         $editUrl = route('activities.edit', $activity);
@@ -180,10 +192,13 @@ class ActivityController extends Controller
 
         $data = $this->validateData($request);
         $data['due_at'] = $data['ends_at'] ?? null;
+        $participantIds = $data['join_with'] ?? [];
+        unset($data['join_with']);
         $wasPending = $activity->isEventApprovalPending();
         $activity->fill($data);
         $activity->syncEventApproval(auth()->user());
         $activity->save();
+        $activity->participants()->sync($participantIds);
         $this->syncEventApprovalNotifications($activity, $wasPending);
 
         if (in_array($activity->status, ['completed', 'cancelled'], true)) {
@@ -305,14 +320,14 @@ class ActivityController extends Controller
             'ends_at' => ['required', 'date', 'after_or_equal:starts_at'],
             'reminder_at' => ['nullable', 'date'],
             'assigned_to' => ['nullable', Rule::exists('user', 'id')->where('deleted', 0)],
+            'join_with' => ['nullable', 'array'],
+            'join_with.*' => ['string', Rule::exists('user', 'id')->where('deleted', 0)],
             'brand_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', 'exists:crm_brands,id'],
             'vendor_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', 'exists:crm_vendors,id'],
             'vendor_pic_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', Rule::exists('crm_vendor_pics', 'id')->where('vendor_id', $request->input('vendor_id'))],
         ]);
 
-        if (! $this->isSuperAdmin()) {
-            $data['assigned_to'] = auth()->id();
-        }
+        $data['assigned_to'] = $data['assigned_to'] ?? auth()->id();
 
         if ($data['type'] === Activity::TYPE_EVENT_TRAINING) {
             $data['account_id'] = null;
@@ -325,12 +340,10 @@ class ActivityController extends Controller
             return $data;
         }
 
-        $accountQuery = Account::query()->whereKey($request->input('account_id'));
-        if ($this->isAdmin()) {
-            $accountQuery->where('assigned_user_id', $data['assigned_to'] ?? auth()->id());
-        } else {
-            $this->scopeAssigned($accountQuery);
-        }
+        // Customer selalu mengikuti pemilik/pembuat Activity, bukan user yang dipilih pada Assigned to.
+        $accountQuery = Account::query()
+            ->whereKey($request->input('account_id'))
+            ->where('assigned_user_id', auth()->id());
 
         if (! $accountQuery->exists()) {
             abort(403, 'Anda tidak memiliki akses ke customer ini.');
@@ -341,19 +354,15 @@ class ActivityController extends Controller
 
     protected function formData(): array
     {
-        $accountQuery = Account::query();
-        if (! $this->isAdmin()) {
-            $this->scopeAssigned($accountQuery);
-        }
+        // Daftar Customer tetap milik pembuat Activity walaupun Assigned to diarahkan ke sales lain.
+        $accountQuery = Account::query()->where('assigned_user_id', auth()->id());
         $accounts = $accountQuery->orderBy('name')->get(['id', 'name', 'assigned_user_id']);
         $contacts = Contact::query()
             ->whereIn('account_id', $accounts->pluck('id'))
             ->with(['emailAddresses', 'phoneNumbers'])
             ->orderBy('first_name')->get(['id', 'account_id', 'first_name', 'last_name', 'name', 'job_role']);
 
-        $users = $this->isSuperAdmin()
-            ? User::internalActive()->orderBy('name')->get(['id', 'name'])
-            : User::whereKey(auth()->id())->get(['id', 'name']);
+        $users = User::internalActive()->orderBy('name')->get(['id', 'name']);
 
         return [
             'accounts' => $accounts,
@@ -368,9 +377,17 @@ class ActivityController extends Controller
         ];
     }
 
-    protected function authorizeOwnership(Activity $activity): void
+    protected function authorizeOwnership(Activity $activity, bool $allowParticipant = false): void
     {
-        if (! $this->isAdmin() && ! auth()->user()?->isFinance() && $activity->assigned_to !== auth()->id() && $activity->created_by !== auth()->id()) {
+        $isParticipant = $allowParticipant && $activity->participants()
+            ->whereKey(auth()->id())
+            ->exists();
+
+        if (! $this->isAdmin()
+            && ! auth()->user()?->isFinance()
+            && $activity->assigned_to !== auth()->id()
+            && $activity->created_by !== auth()->id()
+            && ! $isParticipant) {
             abort(403, 'You do not have access to this activity.');
         }
     }
