@@ -24,6 +24,7 @@ class SettingController extends Controller
             'pnbpTiers' => OpportunityProductPricing::pnbpTiers(),
             'pph29Percent' => OpportunityProductPricing::pph29Percent(),
             'zinitTiers' => OpportunityProductPricing::zinitTiers(),
+            'padiUmkmFeeTiers' => OpportunityProductPricing::padiUmkmFeeTiers(),
             'royaltyDalamPercent' => OpportunityProductPricing::royaltyDalamPercent(),
             'royaltyLuarPercent' => OpportunityProductPricing::royaltyLuarPercent(),
         ]);
@@ -48,6 +49,9 @@ class SettingController extends Controller
             'zinit_tiers.*.platform_fee' => ['required', 'numeric', 'min:0'],
             'zinit_tiers.*.rate_percent' => ['required', 'numeric', 'min:0', 'max:100'],
             'zinit_tiers.*.cap' => ['nullable', 'numeric', 'min:0'],
+            'padi_umkm_fee_tiers' => ['required', 'array', 'min:1'],
+            'padi_umkm_fee_tiers.*.max' => ['nullable', 'numeric', 'min:0'],
+            'padi_umkm_fee_tiers.*.rate_percent' => ['required', 'numeric', 'min:0', 'max:100'],
         ]);
 
         CrmSetting::set('tax.ppn_percent', round((float) $data['ppn_percent'], 2), [
@@ -114,6 +118,14 @@ class SettingController extends Controller
             'group' => 'tax',
             'label' => 'Rate Scale Zinit',
             'description' => 'Jenjang Fee Zinit: batas jual include, platform fee, service fee %, dan CAP.',
+        ]);
+
+        $padiUmkmFeeTiers = OpportunityProductPricing::normalizePadiUmkmFeeTiers($data['padi_umkm_fee_tiers']);
+        CrmSetting::set('tax.padi_umkm_fee_tiers', $padiUmkmFeeTiers, [
+            'type' => 'json',
+            'group' => 'tax',
+            'label' => 'Fee PaDi UMKM',
+            'description' => 'Rate fee PaDi UMKM berdasarkan total jual include.',
         ]);
 
         CrmSetting::set('tax.royalty_dalam_percent', round((float) $data['royalty_dalam_percent'], 2), [

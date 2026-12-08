@@ -1114,6 +1114,7 @@ class OpportunityController extends Controller
                 'category' => (string) ($prev['category'] ?? ''),
                 'image' => (string) ($prev['image'] ?? ''),
                 'tax_category' => $prev['tax_category'] ?? OpportunityProductPricing::TAX_NON_WAPU,
+                'pph_enabled' => (bool) ($opportunity->crm_wapu_pph_enabled ?? true),
                 'item_kind' => $prev['item_kind'] ?? OpportunityProductPricing::KIND_BARANG,
                 'royalty_type' => $prev['royalty_type'] ?? (($prev['has_royalty'] ?? false) ? OpportunityProductPricing::ROYALTY_LUAR : ''),
                 'has_royalty' => $prev['has_royalty'] ?? false,
@@ -1343,6 +1344,7 @@ class OpportunityController extends Controller
             'products.*.sku' => ['nullable', 'string', 'max:100'],
             'products.*.category' => ['nullable', 'string', 'max:255'],
             'products.*.tax_category' => ['nullable', Rule::in(OpportunityProductPricing::taxCategories())],
+            'crm_wapu_pph_enabled' => ['nullable', 'boolean'],
             'products.*.item_kind' => ['nullable', Rule::in([OpportunityProductPricing::KIND_BARANG, OpportunityProductPricing::KIND_JASA])],
             'products.*.has_royalty' => ['nullable'],
             'products.*.royalty_type' => ['nullable', 'string', Rule::in(['', OpportunityProductPricing::ROYALTY_DALAM, OpportunityProductPricing::ROYALTY_LUAR])],
@@ -1467,6 +1469,7 @@ class OpportunityController extends Controller
             'lead_source' => $data['lead_source'] ?? null,
             'description' => $data['description'] ?? null,
         ]);
+        $opportunity->crm_wapu_pph_enabled = $request->boolean('crm_wapu_pph_enabled', true);
 
         if (! empty($data['lost_reason'] ?? null)) {
             $opportunity->crm_lost_reason = $data['lost_reason'];
@@ -1504,6 +1507,7 @@ class OpportunityController extends Controller
                         'category' => trim((string) ($normalized['category'] ?? ($existing['category'] ?? ''))),
                         'image' => $image,
                         'tax_category' => $normalized['tax_category'] ?? OpportunityProductPricing::TAX_NON_WAPU,
+                        'pph_enabled' => (bool) $opportunity->crm_wapu_pph_enabled,
                         'item_kind' => $normalized['item_kind'] ?? OpportunityProductPricing::KIND_BARANG,
                         'royalty_type' => $normalized['royalty_type'] ?? '',
                         'has_royalty' => $normalized['has_royalty'] ?? false,

@@ -535,7 +535,7 @@ class DashboardController extends Controller
         }
 
         $type = (string) $request->get('type', 'brand');
-        if (! in_array($type, ['brand', 'category'], true)) {
+        if (! in_array($type, ['brand', 'category', 'vendor'], true)) {
             $type = 'brand';
         }
 
@@ -561,7 +561,11 @@ class DashboardController extends Controller
 
         // Sort awal di builder cukup total; urutan final ditentukan di bawah (termasuk dir).
         $catalog = $this->buildCatalogDirectory($period, 'total', null, $includeEmpty);
-        $entries = $type === 'brand' ? $catalog['brands'] : $catalog['categories'];
+        $entries = match ($type) {
+            'brand' => $catalog['brands'],
+            'category' => $catalog['categories'],
+            default => $catalog['vendors'],
+        };
 
         if ($search !== '') {
             $needle = mb_strtolower($search);
@@ -590,6 +594,27 @@ class DashboardController extends Controller
             ->map(fn (array $entry, int $index) => array_merge($entry, ['rank' => $index + 1]));
 
         $total = $entries->count();
+        if ($search === '') {
+            // Sama persis dengan Dashboard: hitung per opportunity (bukan dijumlah per brand/kategori).
+            $allOppQuery = Opportunity::query();
+            $this->applyPeriodToDateColumn($allOppQuery, 'created_at', $this->periodDateRange($period));
+            $wonOppQuery = Opportunity::query()->where('stage', Opportunity::WON_STAGE);
+            $this->applyLeaderboardPeriodToCloseDate($wonOppQuery, $period);
+
+            $summary = [
+                'oppti' => (int) $allOppQuery->count(),
+                'won' => (int) (clone $wonOppQuery)->count(),
+                'total' => (float) (clone $wonOppQuery)->sum('amount'),
+                'margin' => (float) (clone $wonOppQuery)->sum('crm_won_margin'),
+            ];
+        } else {
+            $summary = [
+                'oppti' => (int) $entries->sum(fn ($e) => (int) ($e['oppti_count'] ?? $e['deal_count'] ?? 0)),
+                'won' => (int) $entries->sum(fn ($e) => (int) ($e['won_count'] ?? $e['deal_count'] ?? 0)),
+                'total' => (float) $entries->sum(fn ($e) => (float) ($e['won_total'] ?? 0)),
+                'margin' => (float) $entries->sum(fn ($e) => (float) ($e['won_margin'] ?? 0)),
+            ];
+        }
         $pageItems = $entries->forPage($page, $perPage)->values();
         $paginator = new LengthAwarePaginator(
             $pageItems,
@@ -602,7 +627,11 @@ class DashboardController extends Controller
             ]
         );
 
-        $typeLabel = $type === 'brand' ? 'Brand' : 'Category';
+        $typeLabel = match ($type) {
+            'brand' => 'Brand',
+            'category' => 'Kategori',
+            default => 'Vendor',
+        };
         $periodLabel = $this->periodLabel($period);
 
         return view('dashboard.catalog-index', [
@@ -616,6 +645,7 @@ class DashboardController extends Controller
             'includeEmpty' => $includeEmpty,
             'entries' => $paginator,
             'totalCount' => $total,
+            'summary' => $summary,
         ]);
     }
 
@@ -629,7 +659,7 @@ class DashboardController extends Controller
         }
 
         $type = (string) $request->get('type', '');
-        if (! in_array($type, ['brand', 'category'], true)) {
+        if (! in_array($type, ['brand', 'category', 'vendor'], true)) {
             abort(404);
         }
 
@@ -657,14 +687,24 @@ class DashboardController extends Controller
         }
 
         $needle = mb_strtolower($name);
-        $canonicalNames = $type === 'brand'
-            ? Brand::query()->pluck('name')
-            : Category::query()->pluck('name');
+        $canonicalNames = match ($type) {
+            'brand' => Brand::query()->pluck('name'),
+            'category' => Category::query()->pluck('name'),
+            default => collect(),
+        };
         $displayName = $canonicalNames
             ->first(fn ($label) => mb_strtolower(trim((string) $label)) === $needle) ?: $name;
 
-        $field = $type === 'brand' ? 'brand' : 'category';
-        $column = $type === 'brand' ? 'crm_item_brand' : 'crm_item_category';
+        $field = match ($type) {
+            'brand' => 'brand',
+            'category' => 'category',
+            default => 'vendor',
+        };
+        $column = match ($type) {
+            'brand' => 'crm_item_brand',
+            'category' => 'crm_item_category',
+            default => 'vendor',
+        };
         $like = '%'.addcslashes($needle, '%_\\').'%';
 
         // Kategori tersedia: seluruh kategori master + kategori legacy dari transaksi.
@@ -705,7 +745,12 @@ class DashboardController extends Controller
         if ($stageFilter !== '') {
             $query->where('stage', $stageFilter);
         }
-        $query->whereRaw('LOWER(COALESCE('.$column.', "")) LIKE ?', [$like]);
+        // Vendor disimpan sebagai JSON array. LIKE terhadap JSON dapat gagal
+        // mencocokkan nilai yang muncul di agregasi per produk, jadi vendor
+        // dicocokkan setelah produk didecode oleh accessor.
+        if ($type !== 'vendor') {
+            $query->whereRaw('LOWER(COALESCE('.$column.', "")) LIKE ?', [$like]);
+        }
 
         // Sempitkan kandidat di level query bila filter kategori aktif.
         if ($selectedLower !== []) {
@@ -761,7 +806,11 @@ class DashboardController extends Controller
             'won_margin' => (float) $wonDeals->sum('won_margin'),
         ];
 
-        $typeLabel = $type === 'brand' ? 'Brand' : 'Category';
+        $typeLabel = match ($type) {
+            'brand' => 'Brand',
+            'category' => 'Kategori',
+            default => 'Vendor',
+        };
         $periodLabel = $this->periodLabel($period);
         $charts = $type === 'brand'
             ? $this->buildBrandCharts($needle, $like, $periodRange, $selectedLower, $selectedSalesId, $stageFilter)
@@ -1251,7 +1300,6 @@ class DashboardController extends Controller
 
         $brands = [];
         $categories = [];
-
         $query->lazyById(50)->each(function (Opportunity $opportunity) use (&$brands, &$categories) {
             foreach ($opportunity->products as $product) {
                 $total = (float) ($product['subtotal'] ?? 0);
@@ -1291,20 +1339,24 @@ class DashboardController extends Controller
     ): array {
         $brands = [];
         $categories = [];
+        $vendors = [];
         $periodRange = $this->periodDateRange($period);
 
         // Semua opportunity (periode by created_at) → Jumlah Oppti
         $allQuery = Opportunity::query();
         $this->applyPeriodToDateColumn($allQuery, 'created_at', $periodRange);
         $this->applySalesFilter($allQuery, $salesId);
-        $allQuery->lazyById(50)->each(function (Opportunity $opportunity) use (&$brands, &$categories) {
+        $allQuery->lazyById(50)->each(function (Opportunity $opportunity) use (&$brands, &$categories, &$vendors) {
             $seenBrand = [];
             $seenCategory = [];
+            $seenVendor = [];
             foreach ($opportunity->products as $product) {
                 $brand = trim((string) ($product['brand'] ?? ''));
                 $category = trim((string) ($product['category'] ?? ''));
                 $brandKey = mb_strtolower($brand);
                 $categoryKey = mb_strtolower($category);
+                $vendor = trim((string) ($product['vendor'] ?? ''));
+                $vendorKey = mb_strtolower($vendor);
 
                 if ($brand !== '' && ! isset($seenBrand[$brandKey])) {
                     $this->registerCatalogOpportunity($brands, $brand, (string) $opportunity->id);
@@ -1314,6 +1366,10 @@ class DashboardController extends Controller
                     $this->registerCatalogOpportunity($categories, $category, (string) $opportunity->id);
                     $seenCategory[$categoryKey] = true;
                 }
+                if ($vendor !== '' && ! isset($seenVendor[$vendorKey])) {
+                    $this->registerCatalogOpportunity($vendors, $vendor, (string) $opportunity->id);
+                    $seenVendor[$vendorKey] = true;
+                }
             }
         });
 
@@ -1321,13 +1377,14 @@ class DashboardController extends Controller
         $wonQuery = Opportunity::query()->where('stage', Opportunity::WON_STAGE);
         $this->applyLeaderboardPeriodToCloseDate($wonQuery, $period);
         $this->applySalesFilter($wonQuery, $salesId);
-        $wonQuery->lazyById(50)->each(function (Opportunity $opportunity) use (&$brands, &$categories) {
+        $wonQuery->lazyById(50)->each(function (Opportunity $opportunity) use (&$brands, &$categories, &$vendors) {
             foreach ($opportunity->products as $product) {
                 $total = (float) ($product['subtotal'] ?? 0);
                 $margin = (float) ($product['margin'] ?? 0);
 
                 $this->accumulateCatalogEntry($brands, (string) ($product['brand'] ?? ''), $total, $margin, (string) $opportunity->id);
                 $this->accumulateCatalogEntry($categories, (string) ($product['category'] ?? ''), $total, $margin, (string) $opportunity->id);
+                $this->accumulateCatalogEntry($vendors, (string) ($product['vendor'] ?? ''), $total, $margin, (string) $opportunity->id);
             }
         });
 
@@ -1342,6 +1399,7 @@ class DashboardController extends Controller
         return [
             'brands' => $this->rankCatalogEntries($brands, $brandNames, $sort, limit: null),
             'categories' => $this->rankCatalogEntries($categories, $categoryNames, $sort, limit: null),
+            'vendors' => $this->rankCatalogEntries($vendors, collect(), $sort, limit: null),
         ];
     }
 

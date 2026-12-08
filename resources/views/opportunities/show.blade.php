@@ -998,14 +998,25 @@
                             @php
                                 $hasZinitProducts = $products->contains(fn ($p) => ! empty($p['zinit_applicable']));
                                 $zinitDealFee = $hasZinitProducts ? (float) ($opportunity->zinitDealFees()['success_fee'] ?? 0) : 0;
+                                $hasPadiUmkmProducts = $products->contains(fn ($p) => ($p['tax_category'] ?? '') === \App\Support\OpportunityProductPricing::TAX_PADI_UMKM);
+                                $padiUmkmDealFee = $hasPadiUmkmProducts ? $opportunity->padiUmkmDealFee() : 0;
+                                $padiUmkmFeeRate = \App\Support\OpportunityProductPricing::padiUmkmFeeRate($opportunity->padiUmkmGrandTotalInclude());
                             @endphp
                             @if ($hasZinitProducts)
                                 <tr class="bg-amber-50/60">
                                     <td class="text-slate-600" colspan="15">Fee Zinit (dari grand total include)</td>
                                     <td class="text-right font-semibold text-amber-800">{{ money($zinitDealFee, $opportunity->amount_currency ?: 'IDR') }}</td>
                                 </tr>
+                            @endif
+                            @if ($hasPadiUmkmProducts)
+                                <tr class="bg-amber-50/60">
+                                    <td class="text-slate-600" colspan="15">Fee PaDi UMKM ({{ rtrim(rtrim(number_format($padiUmkmFeeRate, 4, ',', '.'), '0'), ',') }}% dari total include)</td>
+                                    <td class="text-right font-semibold text-amber-800">{{ money($padiUmkmDealFee, $opportunity->amount_currency ?: 'IDR') }}</td>
+                                </tr>
+                            @endif
+                            @if ($hasZinitProducts || $hasPadiUmkmProducts)
                                 <tr class="bg-green-50/60">
-                                    <td class="text-slate-600" colspan="15">Total Margin (Fix GP)</td>
+                                    <td class="text-slate-600" colspan="15">Total Margin (setelah fee)</td>
                                     <td class="text-right font-semibold text-green-800">{{ money($opportunity->totalProductsMargin(), $opportunity->amount_currency ?: 'IDR') }}</td>
                                 </tr>
                             @endif

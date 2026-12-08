@@ -29,11 +29,19 @@
     if ($zinitTiersForm === []) {
         $zinitTiersForm = \App\Support\OpportunityProductPricing::defaultZinitTiers();
     }
+    $padiOld = old('padi_umkm_fee_tiers');
+    $padiUmkmFeeTiersForm = collect(is_array($padiOld) ? $padiOld : ($padiUmkmFeeTiers ?? []))->map(fn ($t) => [
+        'max' => $t['max'] ?? null,
+        'rate_percent' => (float) ($t['rate_percent'] ?? 0),
+    ])->values()->all();
+    if ($padiUmkmFeeTiersForm === []) {
+        $padiUmkmFeeTiersForm = \App\Support\OpportunityProductPricing::defaultPadiUmkmFeeTiers();
+    }
 @endphp
 
 <div class="mb-4">
     <h2 class="text-lg font-semibold text-slate-800">Pengaturan Pajak</h2>
-    <p class="text-sm text-slate-500">PPN, PPH per kategori, PNBP, PPH 29, Rate Scale Zinit, dan Royalti (opsional per item).</p>
+    <p class="text-sm text-slate-500">PPN, PPH per kategori, PNBP, PPH 29, fee PaDi UMKM, Rate Scale Zinit, dan Royalti.</p>
 </div>
 
 <div class="grid max-w-6xl gap-5 lg:grid-cols-5"
@@ -46,7 +54,8 @@
          royaltyDalamPercent: {{ $royaltyDalam }},
          royaltyLuarPercent: {{ $royaltyLuar }},
          pnbpTiers: {{ \Illuminate\Support\Js::from($tiers) }},
-         zinitTiers: {{ \Illuminate\Support\Js::from($zinitTiersForm) }},
+          zinitTiers: {{ \Illuminate\Support\Js::from($zinitTiersForm) }},
+          padiUmkmFeeTiers: {{ \Illuminate\Support\Js::from($padiUmkmFeeTiersForm) }},
      })">
     <form method="POST" action="{{ route('settings.update') }}" class="space-y-5 lg:col-span-3">
         @csrf
@@ -227,6 +236,46 @@
             </div>
         </x-card>
 
+        <x-card title="PaDi UMKM — Fee berdasarkan nilai transaksi">
+            <p class="mb-3 text-xs text-slate-500">
+                Fee = total jual include PaDi UMKM × rate tier. Tier pertama memakai batas eksklusif (&lt;),
+                sehingga tepat di batas masuk ke tier berikutnya. Nilai kosong berarti tier terakhir.
+            </p>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead><tr class="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+                        <th class="py-2 pr-2 font-medium">Batas total include</th><th class="py-2 pr-2 font-medium">Rate fee (%)</th><th class="w-10"></th>
+                    </tr></thead>
+                    <tbody>
+                        <template x-for="(tier, i) in padiUmkmFeeTiers" :key="i">
+                            <tr class="border-b border-slate-100">
+                                <td class="py-2 pr-2">
+                                    <input type="text" inputmode="decimal" placeholder="(tier terakhir)"
+                                           x-effect="if (editingField !== `padi-max-${i}`) $el.value = (tier.max === '' || tier.max === null) ? '' : formatId(tier.max)"
+                                           @focus="editingField = `padi-max-${i}`"
+                                           @blur="editingField = null; $el.value = (tier.max === '' || tier.max === null) ? '' : formatId(tier.max)"
+                                           @input="tier.max = $event.target.value.trim() === '' ? '' : parseId($event.target.value)"
+                                           class="w-full min-w-[10rem] rounded-lg border border-slate-300 px-2 py-1.5 text-right tabular-nums">
+                                    <input type="hidden" :name="`padi_umkm_fee_tiers[${i}][max]`" :value="tier.max === '' || tier.max === null ? '' : tier.max">
+                                </td>
+                                <td class="py-2 pr-2">
+                                    <input type="text" inputmode="decimal" required
+                                           x-effect="if (editingField !== `padi-rate-${i}`) $el.value = formatId(tier.rate_percent, 4)"
+                                           @focus="editingField = `padi-rate-${i}`"
+                                           @blur="editingField = null; $el.value = formatId(tier.rate_percent, 4)"
+                                           @input="tier.rate_percent = parseId($event.target.value)"
+                                           class="w-full min-w-[6rem] rounded-lg border border-slate-300 px-2 py-1.5 text-right tabular-nums">
+                                    <input type="hidden" :name="`padi_umkm_fee_tiers[${i}][rate_percent]`" :value="tier.rate_percent">
+                                </td>
+                                <td class="py-2 text-right"><button type="button" @click="removePadiUmkmFeeTier(i)" :disabled="padiUmkmFeeTiers.length <= 1" class="rounded p-1 text-red-500 hover:bg-red-50"><i class="bi bi-trash"></i></button></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <button type="button" @click="addPadiUmkmFeeTier()" class="mt-3 inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><i class="bi bi-plus-lg"></i> Tambah jenjang</button>
+        </x-card>
+
         <x-card title="Zinit — Rate Scale">
             <p class="mb-3 text-xs text-slate-500">
                 Basis tier &amp; service fee: <strong>grand total jual include (K52)</strong>.
@@ -321,7 +370,18 @@
                         <option value="wapu">Wapu</option>
                         <option value="inaproc">Inaproc</option>
                         <option value="zinit">Zinit</option>
+                        <option value="padi_umkm">PaDi UMKM</option>
                     </select>
+                </div>
+                <div x-show="taxCategory === 'padi_umkm'" x-cloak>
+                    <label class="mb-1 block text-xs font-medium text-slate-600">Total jual include PaDi UMKM</label>
+                    <input type="text" inputmode="decimal"
+                           x-effect="if (editingField !== 'padiVolume') $el.value = formatId(padiVolume)"
+                           @focus="editingField = 'padiVolume'"
+                           @blur="editingField = null; $el.value = formatId(padiVolume)"
+                           @input="padiVolume = parseId($event.target.value)"
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-sm tabular-nums">
+                    <p class="mt-1 text-xs text-slate-400">Isi total transaksi include untuk menguji batas tier dan nominal fee.</p>
                 </div>
                 <div>
                     <label class="mb-1 block text-xs font-medium text-slate-600">Jenis</label>
@@ -330,7 +390,7 @@
                         <option value="jasa">Jasa</option>
                     </select>
                 </div>
-                <div>
+                <div x-show="taxCategory !== 'padi_umkm'">
                     <label class="mb-1 block text-xs font-medium text-slate-600">Harga jual exclude</label>
                     <input type="text" inputmode="decimal"
                            x-effect="if (editingField !== 'calcSell') $el.value = formatId(sellExclude)"
@@ -340,7 +400,7 @@
                            class="w-full rounded-lg border border-slate-300 py-2 px-3 text-sm text-right tabular-nums">
                 </div>
                 <div>
-                    <label class="mb-1 block text-xs font-medium text-slate-600">Modal / cost exclude</label>
+                    <label class="mb-1 block text-xs font-medium text-slate-600" x-text="taxCategory === 'padi_umkm' ? 'Total modal / cost exclude' : 'Modal / cost exclude'"></label>
                     <input type="text" inputmode="decimal"
                            x-effect="if (editingField !== 'calcCost') $el.value = formatId(costExclude)"
                            @focus="editingField = 'calcCost'"
@@ -387,8 +447,12 @@
                     </dt>
                     <dd class="font-medium text-slate-800" x-text="format(pnbp)"></dd>
                 </div>
+                <div class="flex justify-between gap-3 border-b border-slate-100 pb-2" x-show="taxCategory === 'padi_umkm'" x-cloak>
+                    <dt class="text-slate-500">Fee PaDi UMKM <span class="text-xs text-slate-400" x-text="'· ' + padiUmkmFeeRate + '% dari ' + format(padiVolume)"></span></dt>
+                    <dd class="font-semibold text-amber-700" x-text="format(padiUmkmFee)"></dd>
+                </div>
                 <div class="flex justify-between gap-3 border-b border-slate-100 pb-2">
-                    <dt class="text-slate-500">Margin kotor <span class="text-xs text-slate-400" x-show="taxCategory === 'wapu' || taxCategory === 'inaproc'">(jual − PPH − modal include)</span></dt>
+                    <dt class="text-slate-500">Margin kotor <span class="text-xs text-slate-400" x-show="['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory)">(jual − PPH − modal include)</span></dt>
                     <dd class="font-medium text-slate-800" x-text="format(grossMargin)"></dd>
                 </div>
                 <div class="flex justify-between gap-3" x-show="taxCategory === 'inaproc'">
@@ -479,10 +543,15 @@
                 rate_percent: Number(t.rate_percent) || 0,
                 cap: t.cap === null || t.cap === undefined || t.cap === '' ? '' : Number(t.cap),
             })),
+            padiUmkmFeeTiers: (initial.padiUmkmFeeTiers || []).map(t => ({
+                max: t.max === null || t.max === undefined || t.max === '' ? '' : Number(t.max),
+                rate_percent: Number(t.rate_percent) || 0,
+            })),
             editingField: null,
             taxCategory: 'non_wapu',
             itemKind: 'barang',
             sellExclude: 1000000,
+            padiVolume: 1110000,
             costExclude: 800000,
             round(v) { return Math.round((Number(v) || 0) * 100) / 100; },
             get hasRoyalty() {
@@ -518,6 +587,11 @@
                 if (this.zinitTiers.length <= 1) return;
                 this.zinitTiers.splice(i, 1);
             },
+            addPadiUmkmFeeTier() { this.padiUmkmFeeTiers.push({ max: '', rate_percent: 0 }); },
+            removePadiUmkmFeeTier(i) {
+                if (this.padiUmkmFeeTiers.length <= 1) return;
+                this.padiUmkmFeeTiers.splice(i, 1);
+            },
             sortedPnbpTiers() {
                 return [...this.pnbpTiers].map(t => ({
                     max: t.max === '' || t.max === null || t.max === undefined ? null : Number(t.max),
@@ -543,6 +617,34 @@
                     return a.max - b.max;
                 });
             },
+            sortedPadiUmkmFeeTiers() {
+                return [...this.padiUmkmFeeTiers].map(t => ({
+                    max: t.max === '' || t.max === null || t.max === undefined ? null : Number(t.max),
+                    rate_percent: Number(t.rate_percent) || 0,
+                })).sort((a, b) => {
+                    if (a.max === null && b.max === null) return 0;
+                    if (a.max === null) return 1;
+                    if (b.max === null) return -1;
+                    return a.max - b.max;
+                });
+            },
+            get matchedPadiUmkmFeeTier() {
+                const tiers = this.sortedPadiUmkmFeeTiers();
+                const fallback = tiers[tiers.length - 1] || { max: null, rate_percent: 0 };
+                const volume = Math.max(0, Number(this.padiVolume) || 0);
+                for (let i = 0; i < tiers.length; i++) {
+                    const tier = tiers[i];
+                    if (tier.max === null) return tier;
+                    if (i === 0) {
+                        if (volume < tier.max) return tier;
+                        continue;
+                    }
+                    if (volume <= tier.max) return tier;
+                }
+                return fallback;
+            },
+            get padiUmkmFeeRate() { return Number(this.matchedPadiUmkmFeeTier.rate_percent) || 0; },
+            get padiUmkmFee() { return this.round(Math.max(0, Number(this.padiVolume) || 0) * this.padiUmkmFeeRate / 100); },
             get matchedPnbpTier() {
                 const include = this.sellInclude;
                 const tiers = this.sortedPnbpTiers();
@@ -604,6 +706,11 @@
                     return 'Wapu · ' + (this.itemKind === 'barang' ? 'Barang' : 'Jasa')
                         + ': PPN ' + ppn + '% + PPH ' + this.pphPct + '%';
                 }
+                if (this.taxCategory === 'padi_umkm') {
+                    return 'PaDi UMKM · ' + (this.itemKind === 'barang' ? 'Barang' : 'Jasa')
+                        + ': PPN ' + ppn + '% + PPH ' + this.pphPct + '% + Fee '
+                        + this.padiUmkmFeeRate + '% dari total jual include';
+                }
                 const t = this.matchedPnbpTier;
                 return 'Inaproc · ' + (this.itemKind === 'barang' ? 'Barang' : 'Jasa')
                     + ': PPN ' + ppn + '% + PPH ' + this.pphPct
@@ -611,11 +718,19 @@
                     + ' + PPH 29 ' + this.pph29Percent + '%';
             },
             get sellInclude() {
+                if (this.taxCategory === 'padi_umkm') return this.round(Math.max(0, Number(this.padiVolume) || 0));
                 return this.round(this.sellExclude * (1 + (Number(this.ppn) || 0) / 100));
+            },
+            get calculationSellExclude() {
+                if (this.taxCategory === 'padi_umkm') {
+                    const multiplier = 1 + (Number(this.ppn) || 0) / 100;
+                    return multiplier > 0 ? this.round(Math.max(0, Number(this.padiVolume) || 0) / multiplier) : 0;
+                }
+                return Number(this.sellExclude) || 0;
             },
             get pph() {
                 const rate = this.pphPct / 100;
-                return rate > 0 ? this.round(this.sellExclude * rate) : 0;
+                return rate > 0 ? this.round(this.calculationSellExclude * rate) : 0;
             },
             get pnbp() {
                 if (this.taxCategory !== 'inaproc') return 0;
@@ -670,9 +785,9 @@
                 }) + '%';
             },
             get grossMargin() {
-                const sell = Number(this.sellExclude) || 0;
+                const sell = this.calculationSellExclude;
                 const cost = Number(this.costExclude) || 0;
-                if (this.taxCategory === 'wapu' || this.taxCategory === 'inaproc') {
+                if (['wapu', 'inaproc', 'padi_umkm'].includes(this.taxCategory)) {
                     const costInclude = this.round(cost * (1 + (Number(this.ppn) || 0) / 100));
                     return this.round(sell - this.pph - costInclude);
                 }
@@ -680,18 +795,19 @@
             },
             get pph29() {
                 if (this.taxCategory !== 'inaproc') return 0;
-                const spread = (Number(this.sellExclude) || 0) - (Number(this.costExclude) || 0);
+                const spread = this.calculationSellExclude - (Number(this.costExclude) || 0);
                 if (spread <= 0) return 0;
                 return this.round(spread * (Number(this.pph29Percent) || 0) / 100);
             },
             get netMargin() {
-                return this.round(this.grossMargin - this.pnbp - this.pph29 - this.royalty);
+                return this.round(this.grossMargin - this.pnbp - this.pph29 - this.royalty
+                    - (this.taxCategory === 'padi_umkm' ? this.padiUmkmFee : 0));
             },
             get marginPercentLabel() {
-                const base = Number(this.sellExclude) || 0;
+                const base = this.calculationSellExclude;
                 if (base <= 0) return '—';
-                const denom = (this.taxCategory === 'wapu' || this.taxCategory === 'inaproc')
-                    ? (base - this.pph)
+                const denom = (this.taxCategory === 'wapu' || this.taxCategory === 'inaproc' || this.taxCategory === 'padi_umkm')
+                    ? (base - this.pph - (this.taxCategory === 'padi_umkm' ? this.padiUmkmFee : 0))
                     : base;
 
                 if (denom <= 0) return '—';

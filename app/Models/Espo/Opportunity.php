@@ -36,7 +36,7 @@ class Opportunity extends Model implements HasMedia
         'name', 'account_id', 'crm_top', 'company', 'stage', 'type', 'amount', 'amount_currency',
         'close_date', 'probability', 'lead_source', 'description', 'crm_lost_reason', 'assigned_user_id',
         'contact_id', 'vendor', 'crm_item_brand', 'crm_item_sku', 'crm_item_category', 'crm_item_image',
-        'crm_tax_category', 'crm_item_kind', 'crm_has_royalty', 'crm_royalty_type', 'crm_sell_exclude', 'crm_cost_exclude',
+        'crm_tax_category', 'crm_wapu_pph_enabled', 'crm_item_kind', 'crm_has_royalty', 'crm_royalty_type', 'crm_sell_exclude', 'crm_cost_exclude',
         'crm_cost_in_usd', 'crm_cost_fx_code', 'crm_cost_usd', 'crm_cost_usd_rate',
         'crm_item_discount',
         'crm_item_shipping',
@@ -67,6 +67,7 @@ class Opportunity extends Model implements HasMedia
         'crm_item_category' => 'array',
         'crm_item_image' => 'array',
         'crm_tax_category' => 'array',
+        'crm_wapu_pph_enabled' => 'boolean',
         'crm_item_kind' => 'array',
         'crm_has_royalty' => 'array',
         'crm_royalty_type' => 'array',
@@ -634,6 +635,9 @@ class Opportunity extends Model implements HasMedia
         $costUsdRates = array_values((array) ($this->crm_cost_usd_rate ?? []));
         $itemDiscounts = array_values((array) ($this->crm_item_discount ?? []));
         $itemShippings = array_values((array) ($this->crm_item_shipping ?? []));
+        $pphEnabled = $this->getAttribute('crm_wapu_pph_enabled') === null
+            ? true
+            : (bool) $this->getAttribute('crm_wapu_pph_enabled');
 
         $count = max(
             count($names), count($qtys), count($prices), count($costs), count($vendors), count($brands), count($skus), count($categories), count($images),
@@ -649,7 +653,8 @@ class Opportunity extends Model implements HasMedia
         return collect(range(0, $count - 1))
             ->map(function ($i) use (
                 $names, $qtys, $prices, $costs, $vendors, $brands, $skus, $categories, $images, $taxCategories, $itemKinds, $hasRoyaltyFlags, $royaltyTypes,
-                $sellExcludes, $costExcludes, $itemDiscounts, $itemShippings, $costInUsdFlags, $costFxCodes, $costUsds, $costUsdRates
+                $sellExcludes, $costExcludes, $itemDiscounts, $itemShippings, $costInUsdFlags, $costFxCodes, $costUsds, $costUsdRates,
+                $pphEnabled
             ) {
                 $priceInclude = (float) ($prices[$i] ?? 0);
                 $costInclude = (float) ($costs[$i] ?? 0);
@@ -688,6 +693,7 @@ class Opportunity extends Model implements HasMedia
                     'category' => (string) ($categories[$i] ?? ''),
                     'image' => $image,
                     'tax_category' => $taxCategory,
+                    'pph_enabled' => $pphEnabled,
                     'item_kind' => $itemKind,
                     'royalty_type' => $royaltyType,
                     'has_royalty' => $royaltyType !== '',
@@ -938,6 +944,22 @@ class Opportunity extends Model implements HasMedia
         return OpportunityProductPricing::zinitFeesFromVolume($this->zinitGrandTotalInclude());
     }
 
+    public function padiUmkmGrandTotalInclude(): float
+    {
+        return round($this->products->sum(function (array $row) {
+            if (($row['tax_category'] ?? '') !== OpportunityProductPricing::TAX_PADI_UMKM) {
+                return 0;
+            }
+
+            return (float) ($row['quantity'] ?? 1) * (float) ($row['effective_sell_include'] ?? 0);
+        }), 2);
+    }
+
+    public function padiUmkmDealFee(): float
+    {
+        return OpportunityProductPricing::padiUmkmFee($this->padiUmkmGrandTotalInclude());
+    }
+
     /**
      * Total margin semua produk (pph/pnbp/margin sudah basis total baris).
      * Zinit: Fix GP = Total GP − Fee Zinit.
@@ -953,6 +975,11 @@ class Opportunity extends Model implements HasMedia
             fn (array $row) => ($row['tax_category'] ?? '') === OpportunityProductPricing::TAX_ZINIT
         )) {
             $sum = round($sum - (float) ($this->zinitDealFees()['success_fee'] ?? 0), 2);
+        }
+        if ($this->products->contains(
+            fn (array $row) => ($row['tax_category'] ?? '') === OpportunityProductPricing::TAX_PADI_UMKM
+        )) {
+            $sum = round($sum - $this->padiUmkmDealFee(), 2);
         }
 
         return $sum;
@@ -1013,7 +1040,7 @@ class Opportunity extends Model implements HasMedia
                     return $sellTotal;
                 }
 
-                if (in_array($taxCategory, [OpportunityProductPricing::TAX_WAPU, OpportunityProductPricing::TAX_INAPROC], true)) {
+                if (in_array($taxCategory, [OpportunityProductPricing::TAX_WAPU, OpportunityProductPricing::TAX_INAPROC, OpportunityProductPricing::TAX_PADI_UMKM], true)) {
                     // pph sudah basis total baris
                     $pph = (float) ($row['pph'] ?? 0);
 
@@ -1030,6 +1057,11 @@ class Opportunity extends Model implements HasMedia
         )) {
             // Pot Fee = total jual excl − Fee Zinit (basis Fix GP%).
             $denom = round($denom - (float) ($this->zinitDealFees()['success_fee'] ?? 0), 2);
+        }
+        if ($this->products->contains(
+            fn (array $row) => ($row['tax_category'] ?? '') === OpportunityProductPricing::TAX_PADI_UMKM
+        )) {
+            $denom = round($denom - $this->padiUmkmDealFee(), 2);
         }
 
         return $denom;

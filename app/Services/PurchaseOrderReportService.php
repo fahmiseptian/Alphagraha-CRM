@@ -202,13 +202,13 @@ class PurchaseOrderReportService
 
     /**
      * Opportunity memakai rumus Terima Uang ala Wapu
-     * (Nilai Jual Excl PPN − PPh) jika kategori pajak dominan adalah Wapu atau Inaproc.
+     * (Nilai Jual Excl PPN − PPh) jika kategori pajak dominan adalah Wapu, PaDi UMKM, atau Inaproc.
      */
     protected function isWapuStyleOpportunity(Opportunity $opportunity): bool
     {
         return $this->dominantTaxCategoriesCount(
             $opportunity,
-            [OpportunityProductPricing::TAX_WAPU, OpportunityProductPricing::TAX_INAPROC]
+            [OpportunityProductPricing::TAX_WAPU, OpportunityProductPricing::TAX_INAPROC, OpportunityProductPricing::TAX_PADI_UMKM]
         ) > 0;
     }
 

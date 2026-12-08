@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@section('title', 'Dashboard Brand & Kategori')
+@section('title', 'Dashboard Brand, Kategori & Vendor')
 
 @php
     $baseQuery = array_filter([
@@ -39,15 +39,15 @@
         'include_empty' => $includeEmpty ? '1' : '0',
     ], fn ($v) => $v !== null && $v !== '');
 
-    $pageOppti = (int) $entries->sum(fn ($e) => (int) ($e['oppti_count'] ?? $e['deal_count'] ?? 0));
-    $pageWon = (int) $entries->sum(fn ($e) => (int) ($e['won_count'] ?? $e['deal_count'] ?? 0));
-    $pageTotal = (float) $entries->sum(fn ($e) => (float) ($e['won_total'] ?? 0));
-    $pageMargin = (float) $entries->sum(fn ($e) => (float) ($e['won_margin'] ?? 0));
+    $pageOppti = $summary['oppti'];
+    $pageWon = $summary['won'];
+    $pageTotal = $summary['total'];
+    $pageMargin = $summary['margin'];
 @endphp
 
 @section('content')
 <x-page-header
-    title="Dashboard Brand & Kategori"
+    title="Dashboard Brand, Kategori & Vendor"
     :description="'Semua '.strtolower($typeLabel).' · '.$periodLabel.' · termasuk di luar top 10 leaderboard'" />
 
 {{-- Tabs --}}
@@ -61,7 +61,7 @@
            ])>
             <i class="bi bi-tags"></i> Brand
         </a>
-        <a href="{{ route('dashboard.catalog-index', array_merge($tabQuery, ['type' => 'category'])) }}"
+         <a href="{{ route('dashboard.catalog-index', array_merge($tabQuery, ['type' => 'category'])) }}"
            @class([
                'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition',
                'bg-brand-600 text-white shadow-sm' => $type === 'category',
@@ -69,16 +69,24 @@
            ])>
             <i class="bi bi-folder"></i> Kategori
         </a>
+        <a href="{{ route('dashboard.catalog-index', array_merge($tabQuery, ['type' => 'vendor'])) }}"
+           @class([
+               'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition',
+               'bg-brand-600 text-white shadow-sm' => $type === 'vendor',
+               'text-slate-600 hover:bg-slate-50' => $type !== 'vendor',
+           ])>
+            <i class="bi bi-shop"></i> Vendor
+        </a>
     </div>
 </div>
 
 {{-- Ringkasan halaman --}}
 <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    <x-stat-card :title="$typeLabel.' ditampilkan'" :value="number_format($totalCount)" :icon="$type === 'brand' ? 'bi-tags' : 'bi-folder'" color="brand"
+    <x-stat-card :title="$typeLabel.' ditampilkan'" :value="number_format($totalCount)" :icon="match($type) { 'brand' => 'bi-tags', 'category' => 'bi-folder', default => 'bi-shop' }" color="brand"
                  :sub="'Halaman '.$entries->currentPage().' dari '.$entries->lastPage()" />
-    <x-stat-card title="Jumlah Oppti (halaman ini)" :value="number_format($pageOppti)" icon="bi-briefcase" color="slate" />
-    <x-stat-card title="Close Won (halaman ini)" :value="number_format($pageWon)" icon="bi-trophy" color="green" />
-    <x-stat-card title="Total Penjualan (halaman ini)" :value="money($pageTotal)" icon="bi-cash-coin" color="amber"
+    <x-stat-card title="Jumlah Oppti" :value="number_format($pageOppti)" icon="bi-briefcase" color="slate" />
+    <x-stat-card title="Close Won" :value="number_format($pageWon)" icon="bi-trophy" color="green" />
+    <x-stat-card title="Total Penjualan" :value="money($pageTotal)" icon="bi-cash-coin" color="amber"
                  :sub="'Margin '.money($pageMargin)" />
 </div>
 

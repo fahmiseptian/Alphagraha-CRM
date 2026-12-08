@@ -14,6 +14,8 @@ class OpportunityProductPricing
 
     public const TAX_ZINIT = 'zinit';
 
+    public const TAX_PADI_UMKM = 'padi_umkm';
+
     public const KIND_BARANG = 'barang';
 
     public const KIND_JASA = 'jasa';
@@ -23,7 +25,7 @@ class OpportunityProductPricing
      */
     public static function taxCategories(): array
     {
-        return [self::TAX_NON_WAPU, self::TAX_WAPU, self::TAX_INAPROC, self::TAX_ZINIT];
+        return [self::TAX_NON_WAPU, self::TAX_WAPU, self::TAX_INAPROC, self::TAX_ZINIT, self::TAX_PADI_UMKM];
     }
 
     public static function taxCategoryLabel(string $taxCategory): string
@@ -32,6 +34,7 @@ class OpportunityProductPricing
             self::TAX_WAPU => 'Wapu',
             self::TAX_INAPROC => 'Inaproc',
             self::TAX_ZINIT => 'Zinit',
+            self::TAX_PADI_UMKM => 'PaDi UMKM',
             default => 'Non Wapu',
         };
     }
@@ -65,6 +68,11 @@ class OpportunityProductPricing
                 'label' => 'Zinit',
                 'barang' => 'Fee Zinit (Platform + Service% × jual include); margin = jual − fee − modal',
                 'jasa' => 'Fee Zinit + PPH ' . self::formatPercentLabel(self::pphNonWapuJasaPercent()) . '%; margin = jual − PPH − fee − modal',
+            ],
+            self::TAX_PADI_UMKM => [
+                'label' => 'PaDi UMKM',
+                'barang' => "PPN {$ppn}% + PPH {$pphBarang}% + Fee PaDi UMKM berjenjang",
+                'jasa' => "PPN {$ppn}% + PPH {$pphJasa}% + Fee PaDi UMKM berjenjang",
             ],
             default => [
                 'label' => 'Non Wapu',
@@ -556,6 +564,87 @@ class OpportunityProductPricing
         ];
     }
 
+    public static function defaultPadiUmkmFeeTiers(): array
+    {
+        return [
+            ['max' => 100_000_000.0, 'rate_percent' => 1.5],
+            ['max' => null, 'rate_percent' => 1.0],
+        ];
+    }
+
+    /** @return list<array{max: ?float, rate_percent: float}> */
+    public static function padiUmkmFeeTiers(): array
+    {
+        $stored = CrmSetting::get('tax.padi_umkm_fee_tiers', null);
+        if (is_array($stored) && $stored !== []) {
+            return self::normalizePadiUmkmFeeTiers($stored);
+        }
+
+        return self::defaultPadiUmkmFeeTiers();
+    }
+
+    /** @param array<int, mixed> $tiers
+     *  @return list<array{max: ?float, rate_percent: float}>
+     */
+    public static function normalizePadiUmkmFeeTiers(array $tiers): array
+    {
+        $normalized = [];
+        foreach ($tiers as $tier) {
+            if (! is_array($tier)) {
+                continue;
+            }
+            $maxRaw = $tier['max'] ?? null;
+            $max = ($maxRaw === null || $maxRaw === '' || (float) $maxRaw <= 0)
+                ? null
+                : round((float) $maxRaw, 2);
+            $normalized[] = [
+                'max' => $max,
+                'rate_percent' => max(0.0, round((float) ($tier['rate_percent'] ?? 0), 4)),
+            ];
+        }
+
+        if ($normalized === []) {
+            return self::defaultPadiUmkmFeeTiers();
+        }
+
+        usort($normalized, static function (array $a, array $b): int {
+            if ($a['max'] === null) return $b['max'] === null ? 0 : 1;
+            if ($b['max'] === null) return -1;
+            return $a['max'] <=> $b['max'];
+        });
+
+        return array_values($normalized);
+    }
+
+    /** @return array{max: ?float, rate_percent: float} */
+    public static function matchPadiUmkmFeeTier(float $volume): array
+    {
+        $tiers = self::padiUmkmFeeTiers();
+        $fallback = end($tiers) ?: ['max' => null, 'rate_percent' => 0.0];
+        foreach ($tiers as $index => $tier) {
+            if ($tier['max'] === null) return $tier;
+            if ($index === 0) {
+                if ($volume < $tier['max']) return $tier;
+                continue;
+            }
+            if ($volume <= $tier['max']) return $tier;
+        }
+
+        return $fallback;
+    }
+
+    public static function padiUmkmFeeRate(float $volume): float
+    {
+        return (float) self::matchPadiUmkmFeeTier($volume)['rate_percent'];
+    }
+
+    public static function padiUmkmFee(float $volume): float
+    {
+        $volume = max(0.0, round($volume, 2));
+
+        return round($volume * (self::padiUmkmFeeRate($volume) / 100), 2);
+    }
+
     /**
      * Fee Zinit dari harga jual exclude (standar) × qty.
      * Rate scale & service % memakai basis jual include.
@@ -608,11 +697,11 @@ class OpportunityProductPricing
             return self::pphNonWapuJasaPercent();
         }
 
-        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_INAPROC], true) && $itemKind === self::KIND_BARANG) {
+        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_INAPROC, self::TAX_PADI_UMKM], true) && $itemKind === self::KIND_BARANG) {
             return self::pphWapuBarangPercent();
         }
 
-        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_INAPROC], true) && $itemKind === self::KIND_JASA) {
+        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_INAPROC, self::TAX_PADI_UMKM], true) && $itemKind === self::KIND_JASA) {
             return self::pphWapuJasaPercent();
         }
 
@@ -680,8 +769,12 @@ class OpportunityProductPricing
         return self::pphPercentFor($taxCategory, $itemKind) > 0;
     }
 
-    public static function pph(float $sellExclude, string $taxCategory, string $itemKind): float
+    public static function pph(float $sellExclude, string $taxCategory, string $itemKind, bool $pphEnabled = true): float
     {
+        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_PADI_UMKM], true) && ! $pphEnabled) {
+            return 0;
+        }
+
         $rate = self::pphRateFor($taxCategory, $itemKind);
         if ($rate <= 0) {
             return 0;
@@ -712,20 +805,21 @@ class OpportunityProductPricing
         string $taxCategory,
         string $itemKind,
         float $itemDiscount = 0,
-        float $quantity = 1
+        float $quantity = 1,
+        bool $pphEnabled = true
     ): float {
         if ($taxCategory === self::TAX_ZINIT) {
             $base = self::effectiveSellExclude($sellExclude, $itemDiscount);
-            $pph = self::pph($base, $taxCategory, $itemKind);
+            $pph = self::pph($base, $taxCategory, $itemKind, $pphEnabled);
 
             // GP per baris tanpa Fee Zinit — fee dipotong sekali di tingkat opportunity (Fix GP).
             return round($base - $pph - $costExclude, 2);
         }
 
         $base = self::effectiveSellExclude($sellExclude, $itemDiscount);
-        $pph = self::pph($base, $taxCategory, $itemKind);
+        $pph = self::pph($base, $taxCategory, $itemKind, $pphEnabled);
 
-        if ($taxCategory === self::TAX_WAPU || $taxCategory === self::TAX_INAPROC) {
+        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_INAPROC, self::TAX_PADI_UMKM], true)) {
             $costInclude = self::includeFromExclude($costExclude);
 
             return round($base - $pph - $costInclude, 2);
@@ -789,13 +883,14 @@ class OpportunityProductPricing
         float $itemDiscount = 0,
         float $quantity = 1,
         mixed $royaltyTypeOrHasRoyalty = false,
-        float $shippingExclude = 0
+        float $shippingExclude = 0,
+        bool $pphEnabled = true
     ): float {
         if ($taxCategory === self::TAX_ZINIT) {
-            $baseMargin = self::grossMargin($sellExclude, $costExclude, $taxCategory, $itemKind, $itemDiscount, $quantity);
+            $baseMargin = self::grossMargin($sellExclude, $costExclude, $taxCategory, $itemKind, $itemDiscount, $quantity, $pphEnabled);
         } else {
             $base = self::effectiveSellExclude($sellExclude, $itemDiscount);
-            $gross = self::grossMargin($sellExclude, $costExclude, $taxCategory, $itemKind, $itemDiscount);
+            $gross = self::grossMargin($sellExclude, $costExclude, $taxCategory, $itemKind, $itemDiscount, 1, $pphEnabled);
             $pnbp = self::pnbp($base, $taxCategory);
             $pph29 = self::pph29($sellExclude, $costExclude, $taxCategory, $itemKind, $itemDiscount);
             $baseMargin = round($gross - $pnbp - $pph29, 2);
@@ -814,6 +909,7 @@ class OpportunityProductPricing
         string $itemKind,
         float $itemDiscount = 0,
         float $quantity = 1,
+        bool $pphEnabled = true,
     ): ?float {
         if ($taxCategory === self::TAX_ZINIT) {
             $base = self::effectiveSellExclude($sellExclude, $itemDiscount);
@@ -824,8 +920,8 @@ class OpportunityProductPricing
         $effectiveSell = self::effectiveSellExclude($sellExclude, $itemDiscount);
 
         // Wapu & Inaproc: % terhadap harga setelah PPH (jual exclude − PPH).
-        if ($taxCategory === self::TAX_WAPU || $taxCategory === self::TAX_INAPROC) {
-            $pph = self::pph($effectiveSell, $taxCategory, $itemKind);
+        if (in_array($taxCategory, [self::TAX_WAPU, self::TAX_INAPROC, self::TAX_PADI_UMKM], true)) {
+            $pph = self::pph($effectiveSell, $taxCategory, $itemKind, $pphEnabled);
             $denom = $effectiveSell - $pph;
         } else {
             $denom = $effectiveSell;
@@ -841,6 +937,7 @@ class OpportunityProductPricing
     public static function enrichRow(array $row): array
     {
         $taxCategory = $row['tax_category'] ?? self::TAX_NON_WAPU;
+        $pphEnabled = (bool) ($row['pph_enabled'] ?? true);
         $itemKind = $row['item_kind'] ?? self::KIND_BARANG;
         $sellExclude = (float) ($row['sell_exclude'] ?? 0);
         $costExclude = (float) ($row['cost_exclude'] ?? 0);
@@ -862,8 +959,10 @@ class OpportunityProductPricing
         $costTotal = round($costExclude * $qty, 2);
         $shippingTotal = round($shippingExclude * $qty, 2);
 
-        $pphPercent = self::pphPercentFor($taxCategory, $itemKind);
-        $pph = self::pph($sellTotal, $taxCategory, $itemKind);
+        $pphPercent = (in_array($taxCategory, [self::TAX_WAPU, self::TAX_PADI_UMKM], true) && ! $pphEnabled)
+            ? 0.0
+            : self::pphPercentFor($taxCategory, $itemKind);
+        $pph = self::pph($sellTotal, $taxCategory, $itemKind, $pphEnabled);
         $pnbp = self::pnbp($sellTotal, $taxCategory);
         $pnbpTier = self::appliesPnbp($taxCategory)
             ? self::matchPnbpTier(self::includeFromExclude($sellTotal))
@@ -877,10 +976,10 @@ class OpportunityProductPricing
         $hasRoyalty = $royaltyType !== '';
         $royaltyPercent = self::royaltyPercentFor($royaltyType);
         $royalty = round(self::royalty($costExclude, $royaltyType) * $qty, 2);
-        $grossMargin = self::grossMargin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty);
+        $grossMargin = self::grossMargin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty, $pphEnabled);
         $pph29 = self::pph29($sellTotal, $costTotal, $taxCategory, $itemKind, 0);
-        $margin = self::margin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty, $royaltyType, $shippingTotal);
-        $marginPercent = self::marginPercent($margin, $sellTotal, $taxCategory, $itemKind, 0, $qty);
+        $margin = self::margin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty, $royaltyType, $shippingTotal, $pphEnabled);
+        $marginPercent = self::marginPercent($margin, $sellTotal, $taxCategory, $itemKind, 0, $qty, $pphEnabled);
 
         $zinitFeeTotal = (float) ($zinitFees['success_fee'] ?? 0);
         $zinitPotFee = self::appliesZinit($taxCategory)
@@ -909,8 +1008,9 @@ class OpportunityProductPricing
             'cost_include' => $costInclude,
             'discount_include' => $discountInclude,
             'pph' => $pph,
+            'pph_enabled' => $pphEnabled,
             'pph_percent' => $pphPercent,
-            'pph_applicable' => self::appliesPph($taxCategory, $itemKind),
+            'pph_applicable' => $pphPercent > 0,
             'pnbp' => $pnbp,
             'pnbp_percent' => $pnbpTier ? (float) $pnbpTier['rate_percent'] : 0.0,
             'pnbp_cap' => $pnbpTier ? (float) $pnbpTier['cap'] : null,

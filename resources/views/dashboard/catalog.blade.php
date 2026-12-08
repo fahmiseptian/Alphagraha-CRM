@@ -4,7 +4,7 @@
 @section('content')
 <x-page-header
     :title="$typeLabel.': '.$displayName"
-    :description="'Opportunity yang memakai '.$typeLabel.' ini · '.$periodLabel"
+    :description="'Opportunity yang terkait dengan '.$typeLabel.' ini · '.$periodLabel"
     :back="route('dashboard.catalog-index', $indexQuery ?? ['type' => $type, 'leaderboard_period' => $period])"
     :back-label="'Kembali ke daftar '.strtolower($typeLabel)">
     <x-slot:actions>
@@ -175,7 +175,6 @@
                         <th>Opportunity</th>
                         <th>Status</th>
                         <th>Customer</th>
-                        <th>Produk {{ $typeLabel }}</th>
                         <th class="text-right">Total</th>
                         <th class="text-right">Margin</th>
                         <th>Close date</th>
@@ -183,19 +182,27 @@
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
-                    @foreach ($deals as $row)
-                        @php
-                            $opp = $row['opportunity'];
-                            $oppUrl = route('opportunities.show', $opp);
-                            $shownProducts = $row['products']->take(2);
-                            $moreProducts = max(0, $row['products']->count() - $shownProducts->count());
-                        @endphp
+                @foreach ($deals as $row)
+                    @php
+                        $opp = $row['opportunity'];
+                        $oppUrl = route('opportunities.show', $opp);
+                    @endphp
+                    <tbody x-data="{ open: false }">
                         <tr>
                             <td>
-                                <a href="{{ $oppUrl }}" class="font-medium text-slate-800 hover:text-brand-600">
-                                    {{ \Illuminate\Support\Str::limit($opp->name ?: '—', 48) }}
-                                </a>
+                                <div class="flex items-start gap-2">
+                                    <button type="button" @click="open = !open" :aria-expanded="open"
+                                            class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50"
+                                            title="Lihat produk &amp; vendor">
+                                        <i class="bi bi-chevron-right text-[10px] transition-transform" :class="open ? 'rotate-90' : ''"></i>
+                                    </button>
+                                    <div>
+                                        <a href="{{ $oppUrl }}" class="font-medium text-slate-800 hover:text-brand-600">
+                                            {{ \Illuminate\Support\Str::limit($opp->name ?: '—', 48) }}
+                                        </a>
+                                        <p class="mt-0.5 text-xs text-slate-400">{{ $row['products']->count() }} produk {{ strtolower($typeLabel) }}</p>
+                                    </div>
+                                </div>
                             </td>
                             <td>
                                 <x-badge :color="$opp->stageColor()">{{ $opp->stage ?: '—' }}</x-badge>
@@ -208,22 +215,6 @@
                                 @else
                                     <span class="text-slate-400">—</span>
                                 @endif
-                            </td>
-                            <td class="max-w-[220px]">
-                                <ul class="space-y-0.5 text-xs text-slate-600">
-                                    @foreach ($shownProducts as $product)
-                                        @php $productName = trim((string) ($product['name'] ?? '')) ?: '—'; @endphp
-                                        <li title="{{ $productName }}">
-                                            {{ \Illuminate\Support\Str::limit($productName, 36) }}
-                                            @if (($product['quantity'] ?? 0) > 0)
-                                                <span class="text-slate-400">× {{ rtrim(rtrim(number_format((float) $product['quantity'], 2, ',', '.'), '0'), ',') }}</span>
-                                            @endif
-                                        </li>
-                                    @endforeach
-                                    @if ($moreProducts > 0)
-                                        <li class="text-slate-400">+{{ $moreProducts }} produk lainnya</li>
-                                    @endif
-                                </ul>
                             </td>
                             <td class="text-right tabular-nums font-medium text-slate-800">
                                 @if ($row['is_won'] ?? false)
@@ -261,8 +252,44 @@
                                 </a>
                             </td>
                         </tr>
-                    @endforeach
-                </tbody>
+                        <tr x-show="open" x-cloak class="bg-slate-50/60">
+                            <td colspan="8" class="!py-3">
+                                <div class="ml-8 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                                    <table class="w-full text-xs">
+                                        <thead class="bg-slate-50 text-slate-500">
+                                            <tr>
+                                                <th class="px-3 py-2 text-left font-medium">Produk</th>
+                                                <th class="px-3 py-2 text-left font-medium">Vendor</th>
+                                                <th class="px-3 py-2 text-right font-medium">Qty</th>
+                                                <th class="px-3 py-2 text-right font-medium">Subtotal</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-slate-100">
+                                            @foreach ($row['products'] as $product)
+                                                @php
+                                                    $productName = trim((string) ($product['name'] ?? '')) ?: '—';
+                                                    $vendorName = trim((string) ($product['vendor'] ?? ''));
+                                                @endphp
+                                                <tr>
+                                                    <td class="px-3 py-2 text-slate-700">{{ $productName }}</td>
+                                                    <td class="px-3 py-2">
+                                                        @if ($vendorName !== '')
+                                                            <span class="inline-flex items-center gap-1 text-slate-700"><i class="bi bi-shop text-slate-400"></i> {{ $vendorName }}</span>
+                                                        @else
+                                                            <span class="text-slate-400">Vendor belum diisi</span>
+                                                        @endif
+                                                    </td>
+                                                    <td class="px-3 py-2 text-right tabular-nums text-slate-600">{{ rtrim(rtrim(number_format((float) ($product['quantity'] ?? 0), 2, ',', '.'), '0'), ',') ?: '0' }}</td>
+                                                    <td class="px-3 py-2 text-right tabular-nums text-slate-700">{{ money((float) ($product['subtotal'] ?? 0)) }}</td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                @endforeach
             </table>
         </div>
     @else

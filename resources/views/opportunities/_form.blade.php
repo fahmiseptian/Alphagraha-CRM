@@ -36,6 +36,7 @@
     $pnbpTiers = \App\Support\OpportunityProductPricing::pnbpTiers();
     $pph29Percent = \App\Support\OpportunityProductPricing::pph29Percent();
     $zinitTiers = \App\Support\OpportunityProductPricing::zinitTiers();
+    $padiUmkmFeeTiers = \App\Support\OpportunityProductPricing::padiUmkmFeeTiers();
     $royaltyDalamPercent = \App\Support\OpportunityProductPricing::royaltyDalamPercent();
     $royaltyLuarPercent = \App\Support\OpportunityProductPricing::royaltyLuarPercent();
     $purchasingMode = $purchasingMode ?? false;
@@ -59,6 +60,7 @@
     'accountId' => old('account_id', $opportunity->account_id),
     'contactId' => old('contact_id', $opportunity->contact_id),
     'shippingAddressId' => (string) old('crm_shipping_address_id', $opportunity->crm_shipping_address_id ?? ''),
+    'pphEnabled' => (bool) old('crm_wapu_pph_enabled', $opportunity->crm_wapu_pph_enabled ?? true),
     'customerAddressesUrl' => route('opportunities.customer-addresses'),
     'customerDetailUrlTemplate' => route('customers.show', ['id' => '__ID__']),
     'crmTop' => old('crm_top', $opportunity->top()),
@@ -72,6 +74,7 @@
     'pnbpTiers' => $pnbpTiers,
     'pph29Percent' => $pph29Percent,
     'zinitTiers' => $zinitTiers,
+    'padiUmkmFeeTiers' => $padiUmkmFeeTiers,
     'royaltyDalamPercent' => $royaltyDalamPercent,
     'royaltyLuarPercent' => $royaltyLuarPercent,
     'hasDiscount' => (bool) old('has_discount', $opportunity->crm_has_discount),
@@ -93,6 +96,7 @@
     @csrf
     @if (($method ?? 'POST') === 'PUT')@method('PUT')@endif
     <textarea name="products_json" x-ref="productsJson" hidden></textarea>
+    <input type="hidden" name="crm_wapu_pph_enabled" :value="pphEnabled ? 1 : 0">
 
     @if ($purchasingMode)
         <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -372,7 +376,7 @@
             <div x-show="!selectedTaxCategory && !purchasingMode"
                 class="rounded-lg border border-dashed border-slate-200 p-6 text-center">
                 <p class="mb-4 text-sm font-medium text-slate-700">Pilih kategori pajak terlebih dahulu</p>
-                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <button type="button" @click="selectTaxCategory('non_wapu')"
                         class="rounded-lg border-2 border-slate-200 bg-white px-4 py-4 text-left transition hover:border-brand-500 hover:bg-brand-50">
                         <span class="block text-sm font-semibold text-slate-800">Non Wapu</span>
@@ -385,6 +389,13 @@
                         <span class="block text-sm font-semibold text-slate-800">Wapu</span>
                         @if (auth()->user()?->isSuperAdmin())
                             <span class="mt-1 block text-xs text-slate-500">Barang: PPN + 1.5%<br>Jasa: PPN + 2%</span>
+                        @endif
+                    </button>
+                    <button type="button" @click="selectTaxCategory('padi_umkm')"
+                        class="rounded-lg border-2 border-slate-200 bg-white px-4 py-4 text-left transition hover:border-brand-500 hover:bg-brand-50">
+                        <span class="block text-sm font-semibold text-slate-800">PaDi UMKM</span>
+                        @if (auth()->user()?->isSuperAdmin())
+                            <span class="mt-1 block text-xs text-slate-500">Seperti Wapu + Fee 1,5% / 1%</span>
                         @endif
                     </button>
                     <button type="button" @click="selectTaxCategory('inaproc')"
@@ -436,6 +447,9 @@
                                 <button type="button" @click="changeTaxCategory('wapu')"
                                     :class="selectedTaxCategory === 'wapu' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
                                     class="rounded-md px-3 py-1.5 text-xs font-semibold transition">Wapu</button>
+                                <button type="button" @click="changeTaxCategory('padi_umkm')"
+                                    :class="selectedTaxCategory === 'padi_umkm' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
+                                    class="rounded-md px-3 py-1.5 text-xs font-semibold transition">PaDi UMKM</button>
                                 <button type="button" @click="changeTaxCategory('inaproc')"
                                     :class="selectedTaxCategory === 'inaproc' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
                                     class="rounded-md px-3 py-1.5 text-xs font-semibold transition">Inaproc</button>
@@ -448,6 +462,13 @@
                             class="rounded-full bg-brand-100 px-3 py-1 text-sm font-semibold text-brand-700"
                             x-text="taxCategoryLabel(selectedTaxCategory)"></span>
                     </div>
+                    <label x-show="!purchasingMode && (['wapu', 'padi_umkm'].includes(selectedTaxCategory) || products.some(p => ['wapu', 'padi_umkm'].includes(p.tax_category)))"
+                        x-cloak
+                        class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                        <input type="checkbox" x-model="pphEnabled" @change="onPphEnabledChange()"
+                            class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+                        Hitung PPh WAPU / PaDi
+                    </label>
                     @if (auth()->user()?->isSuperAdmin())
                         <p class="w-full text-xs text-slate-500 sm:w-auto">Kategori bisa diganti kapan saja —
                             PPH/PNBP/margin item dihitung ulang. Exclude/Include = satuan; kolom Total = include × qty
@@ -964,6 +985,10 @@
                             Zinit:&nbsp;</span>
                         <span class="font-semibold text-amber-700" x-show="products.some(p => appliesZinit(p))" x-cloak
                             x-text="formatMoney(zinitDealFees().success_fee)"></span>
+                        <span class="mx-2 text-slate-300" x-show="padiUmkmGrandTotalInclude > 0" x-cloak>·</span>
+                        <span class="text-slate-500" x-show="padiUmkmGrandTotalInclude > 0" x-cloak>Fee PaDi UMKM:&nbsp;</span>
+                        <span class="font-semibold text-amber-700" x-show="padiUmkmGrandTotalInclude > 0" x-cloak
+                            x-text="formatMoney(padiUmkmDealFee())"></span>
                         <span class="mx-2 text-slate-300">·</span>
                         <span class="text-slate-500">Total Margin:&nbsp;</span>
                         <span class="font-semibold text-green-700"
@@ -1123,14 +1148,19 @@
             rate_percent: Number(t.rate_percent) || 0,
             cap: t.cap === null || t.cap === undefined || t.cap === '' ? null : Number(t.cap),
         }));
+        const PADI_UMKM_FEE_TIERS = (config.padiUmkmFeeTiers || []).map(t => ({
+            max: t.max === null || t.max === undefined || t.max === '' ? null : Number(t.max),
+            rate_percent: Number(t.rate_percent) || 0,
+        }));
 
-        function pphPercentLookup(taxCategory, itemKind) {
+        function pphPercentLookup(taxCategory, itemKind, pphEnabled = true) {
+            if ((taxCategory === 'wapu' || taxCategory === 'padi_umkm') && !pphEnabled) return 0;
             if (taxCategory === 'zinit' && itemKind === 'jasa') return PPH_NON_WAPU_JASA;
             if (taxCategory === 'zinit') return 0;
             if (taxCategory === 'non_wapu' && itemKind === 'barang') return 0;
             if (taxCategory === 'non_wapu' && itemKind === 'jasa') return PPH_NON_WAPU_JASA;
-            if ((taxCategory === 'wapu' || taxCategory === 'inaproc') && itemKind === 'barang') return PPH_WAPU_BARANG;
-            if ((taxCategory === 'wapu' || taxCategory === 'inaproc') && itemKind === 'jasa') return PPH_WAPU_JASA;
+            if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory) && itemKind === 'barang') return PPH_WAPU_BARANG;
+            if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory) && itemKind === 'jasa') return PPH_WAPU_JASA;
             return PPH_NON_WAPU_JASA;
         }
 
@@ -1179,6 +1209,32 @@
             return fallback;
         }
 
+        function matchPadiUmkmFeeTier(volume) {
+            const tiers = [...PADI_UMKM_FEE_TIERS].sort((a, b) => {
+                if (a.max === null && b.max === null) return 0;
+                if (a.max === null) return 1;
+                if (b.max === null) return -1;
+                return a.max - b.max;
+            });
+            const fallback = tiers[tiers.length - 1] || { max: null, rate_percent: 0 };
+            for (let i = 0; i < tiers.length; i++) {
+                const tier = tiers[i];
+                if (tier.max === null) return tier;
+                if (i === 0) {
+                    if (volume < tier.max) return tier;
+                    continue;
+                }
+                if (volume <= tier.max) return tier;
+            }
+            return fallback;
+        }
+
+        function calcPadiUmkmFee(volume) {
+            volume = Math.max(0, Math.round((Number(volume) || 0) * 100) / 100);
+            const tier = matchPadiUmkmFeeTier(volume);
+            return Math.round(volume * (Number(tier.rate_percent || 0) / 100) * 100) / 100;
+        }
+
         function calcZinitFees(volume) {
             volume = Math.max(0, Math.round((Number(volume) || 0) * 100) / 100);
             if (volume <= 0) {
@@ -1212,17 +1268,17 @@
             return 0;
         }
 
-        function calcNetMargin(base, costExclude, taxCategory, itemKind, quantity = 1, royaltyType = '', shippingExclude = 0) {
+        function calcNetMargin(base, costExclude, taxCategory, itemKind, quantity = 1, royaltyType = '', shippingExclude = 0, pphEnabled = true) {
             let net;
             if (taxCategory === 'zinit') {
-                const pphPct = pphPercentLookup(taxCategory, itemKind);
+                const pphPct = pphPercentLookup(taxCategory, itemKind, pphEnabled);
                 const pph = pphPct > 0 ? Math.round(base * (pphPct / 100) * 100) / 100 : 0;
                 // GP per baris tanpa fee; Fee Zinit dipotong sekali di Total Margin.
                 net = Math.round((base - pph - costExclude) * 100) / 100;
             } else {
-                const pphPct = pphPercentLookup(taxCategory, itemKind);
+                const pphPct = pphPercentLookup(taxCategory, itemKind, pphEnabled);
                 const pph = pphPct > 0 ? Math.round(base * (pphPct / 100) * 100) / 100 : 0;
-                if (taxCategory === 'wapu' || taxCategory === 'inaproc') {
+                if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory)) {
                     const costInclude = Math.round(costExclude * TAX_MULTIPLIER * 100) / 100;
                     const gross = Math.round((base - pph - costInclude) * 100) / 100;
                     const pnbp = taxCategory === 'inaproc'
@@ -1249,6 +1305,7 @@
             return net;
         }
 
+        const pphEnabled = config.pphEnabled !== false;
         const initialProducts = (config.products || []).map(p => {
             const taxCategory = p.tax_category ?? 'non_wapu';
             const itemKind = p.item_kind ?? 'barang';
@@ -1261,11 +1318,11 @@
             if (!royaltyType && p.has_royalty) royaltyType = 'luar';
             if (royaltyType !== 'dalam' && royaltyType !== 'luar') royaltyType = '';
             const base = discount > 0 ? discount : sell;
-            const margin = calcNetMargin(base, cost, taxCategory, itemKind, qty, royaltyType, shipping);
-            const pphPct = pphPercentLookup(taxCategory, itemKind);
+            const margin = calcNetMargin(base, cost, taxCategory, itemKind, qty, royaltyType, shipping, pphEnabled);
+            const pphPct = pphPercentLookup(taxCategory, itemKind, pphEnabled);
             const pph = pphPct > 0 ? Math.round(base * (pphPct / 100) * 100) / 100 : 0;
             let denom = base;
-            if (taxCategory === 'wapu' || taxCategory === 'inaproc') {
+            if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory)) {
                 denom = base - pph;
             } else if (taxCategory === 'zinit') {
                 const fees = calcZinitFeesFromSellExclude(base, qty > 0 ? qty : 1);
@@ -1306,6 +1363,7 @@
             products: initialProducts,
             editingField: null,
             selectedTaxCategory: config.initialTaxCategory || null,
+            pphEnabled,
             contacts: config.contacts || [],
             customerAddresses: config.customerAddresses || [],
             accountId: config.accountId || '',
@@ -1397,16 +1455,16 @@
                     }
 
                     const sellTotal = qty * this.effectiveSellExclude(p);
-                    if (taxCategory === 'wapu' || taxCategory === 'inaproc') {
+                    if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory)) {
                         // pphAmount sudah basis total baris
                         return s + (sellTotal - this.pphAmount(p));
                     }
 
                     return s + sellTotal;
                 }, 0);
-                const denomAfterFee = this.products.some(p => this.appliesZinit(p))
-                    ? this.round(denom - this.zinitDealFees().success_fee)
-                    : denom;
+                const denomAfterFee = this.round(denom
+                    - this.zinitDealFees().success_fee
+                    - this.padiUmkmDealFee());
                 if (denomAfterFee <= 0) return null;
                 return this.round((this.productsMarginTotal / denomAfterFee) * 100);
             },
@@ -1445,16 +1503,22 @@
             zinitDealFees() {
                 return calcZinitFees(this.zinitGrandTotalInclude);
             },
+            get padiUmkmGrandTotalInclude() {
+                return this.round(this.products.reduce((s, p) => {
+                    if (p.tax_category !== 'padi_umkm') return s;
+                    return s + this.lineQty(p) * this.effectiveSellInclude(p);
+                }, 0));
+            },
+            padiUmkmDealFee() {
+                return calcPadiUmkmFee(this.padiUmkmGrandTotalInclude);
+            },
             get productsMarginTotal() {
                 const lines = this.round(this.products.reduce(
                     (s, p) => s + this.marginAmount(p),
                     0
                 ));
-                // Fix GP = Total GP − Fee Zinit (fee dihitung sekali dari grand total include).
-                if (this.products.some(p => this.appliesZinit(p))) {
-                    return this.round(lines - this.zinitDealFees().success_fee);
-                }
-                return lines;
+                // Fee marketplace dipotong sekali dari grand total kategori terkait.
+                return this.round(lines - this.zinitDealFees().success_fee - this.padiUmkmDealFee());
             },
             /** Basis % diskon: Inaproc = margin kotor; lainnya = margin bersih. */
             get discountBasisMarginTotal() {
@@ -1470,6 +1534,7 @@
             },
             taxCategoryLabel(category) {
                 if (category === 'wapu') return 'Wapu';
+                if (category === 'padi_umkm') return 'PaDi UMKM';
                 if (category === 'inaproc') return 'Inaproc';
                 if (category === 'zinit') return 'Zinit';
                 return 'Non Wapu';
@@ -1595,7 +1660,7 @@
                 return this.round(this.effectiveSellExclude(p) * TAX_MULTIPLIER);
             },
             appliesPph(p) {
-                return this.pphPercentFor(p) > 0;
+                return pphPercentLookup(p.tax_category || 'non_wapu', p.item_kind || 'barang') > 0;
             },
             appliesPnbp(p) {
                 return (p.tax_category || 'non_wapu') === 'inaproc';
@@ -1665,7 +1730,7 @@
                 if (input) input.value = '';
             },
             pphPercentFor(p) {
-                return pphPercentLookup(p.tax_category || 'non_wapu', p.item_kind || 'barang');
+                return pphPercentLookup(p.tax_category || 'non_wapu', p.item_kind || 'barang', this.pphEnabled);
             },
             lineQty(p) {
                 let raw = p?.quantity;
@@ -1708,7 +1773,7 @@
                 const base = this.effectiveSellExclude(p);
                 const costExclude = Number(p.cost_exclude) || 0;
                 const taxCategory = p.tax_category || 'non_wapu';
-                if (taxCategory === 'wapu' || taxCategory === 'inaproc') {
+                if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory)) {
                     const costInclude = this.round(costExclude * TAX_MULTIPLIER);
                     return this.round(base - this.pphUnitAmount(p) - costInclude);
                 }
@@ -1722,7 +1787,7 @@
                 const base = this.effectiveSellExclude(p) * qty;
                 const costExclude = (Number(p.cost_exclude) || 0) * qty;
                 const taxCategory = p.tax_category || 'non_wapu';
-                if (taxCategory === 'wapu' || taxCategory === 'inaproc') {
+                if (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory)) {
                     const costInclude = this.round(costExclude * TAX_MULTIPLIER);
                     return this.round(base - this.pphAmount(p) - costInclude);
                 }
@@ -1764,7 +1829,7 @@
                 }
                 const base = this.effectiveSellExclude(p) * qty;
                 const taxCategory = p.tax_category || 'non_wapu';
-                const denom = (taxCategory === 'wapu' || taxCategory === 'inaproc')
+                const denom = (['wapu', 'inaproc', 'padi_umkm'].includes(taxCategory))
                     ? (base - this.pphAmount(p))
                     : base;
                 return denom > 0 ? this.round((margin / denom) * 100) : 0;
@@ -1784,8 +1849,8 @@
                 const hasItemDiscount = (Number(p.discount_exclude) || 0) > 0;
                 const head = hasItemDiscount ? 'Diskon' : 'Jual Exclude';
                 const royaltyBit = this.appliesRoyalty(p) ? ' − Royalti' : '';
-                if ((p.tax_category || 'non_wapu') === 'wapu') {
-                    return head + ' − PPH − Modal Include' + royaltyBit + shippingBit;
+                if (['wapu', 'padi_umkm'].includes(p.tax_category || 'non_wapu')) {
+                    return head + (this.pphEnabled ? ' − PPH' : '') + ' − Modal Include' + royaltyBit + shippingBit;
                 }
                 if (this.appliesPph29(p)) {
                     return head + ' − PPH − PNBP − PPH29 − Modal Include' + royaltyBit + shippingBit;
@@ -1814,7 +1879,7 @@
                 }
 
                 const rPph = this.pphPercentFor(p) / 100;
-                const isWapu = (p.tax_category || 'non_wapu') === 'wapu';
+                const isWapu = ['wapu', 'padi_umkm'].includes(p.tax_category || 'non_wapu');
                 const costInclude = this.round(cost * TAX_MULTIPLIER);
                 const pctDec = pct / 100;
 
@@ -1910,7 +1975,7 @@
             },
             onMarginPercentChange(p) {
                 let pct = Number(p.margin_percent) || 0;
-                const isWapu = (p.tax_category || 'non_wapu') === 'wapu';
+                const isWapu = ['wapu', 'padi_umkm'].includes(p.tax_category || 'non_wapu');
                 const rPph = this.pphPercentFor(p) / 100;
                 const r29 = this.appliesPph29(p) ? (Number(this.pph29Percent) || 0) / 100 : 0;
                 // Wapu/Inaproc: % vs (jual−PPH). Non-wapu: coeff 1−rPph−pct > 0.
@@ -2073,6 +2138,17 @@
                 this.selectedTaxCategory = category;
                 this.products.forEach((p) => {
                     p.tax_category = category;
+                    if (p._lockMarginPercent && (Number(p.margin_percent) || 0) > 0 && (Number(p.cost_exclude) || 0) > 0) {
+                        this.applyMarginPercentToPrice(p);
+                    } else {
+                        p.margin_percent = this.calcMarginPercent(p);
+                    }
+                });
+                this.refreshDiscountFromMargin();
+            },
+            onPphEnabledChange() {
+                this.products.forEach((p) => {
+                    if (!['wapu', 'padi_umkm'].includes(p.tax_category)) return;
                     if (p._lockMarginPercent && (Number(p.margin_percent) || 0) > 0 && (Number(p.cost_exclude) || 0) > 0) {
                         this.applyMarginPercentToPrice(p);
                     } else {
