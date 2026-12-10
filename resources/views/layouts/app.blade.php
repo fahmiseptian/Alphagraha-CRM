@@ -215,7 +215,7 @@
                     $activeUserRole = request()->query('role')
                         ?? (is_object($routeUser) ? $routeUser->role : null)
                         ?? (request()->routeIs('users.create') ? request()->query('role', \App\Models\User::ROLE_SALES) : null);
-                    $settingsOpen = request()->routeIs('settings.*');
+                    $settingsOpen = request()->routeIs('settings.*') || request()->routeIs('customer-merge.*');
                 @endphp
 
                 <a href="{{ route('contacts.index') }}" title="Contacts"
@@ -338,6 +338,12 @@
                                   {{ request()->routeIs('settings.wilayah.*') ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
                             <i class="bi bi-geo-alt text-xs"></i>
                             <span>Wilayah</span>
+                        </a>
+                        <a href="{{ route('customer-merge.index') }}"
+                           class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition
+                                  {{ request()->routeIs('customer-merge.*') ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+                            <i class="bi bi-people text-xs"></i>
+                            <span>Customer Merge</span>
                         </a>
                     </div>
                 </div>

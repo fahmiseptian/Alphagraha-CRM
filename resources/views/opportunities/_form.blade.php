@@ -37,6 +37,7 @@
     $pph29Percent = \App\Support\OpportunityProductPricing::pph29Percent();
     $zinitTiers = \App\Support\OpportunityProductPricing::zinitTiers();
     $padiUmkmFeeTiers = \App\Support\OpportunityProductPricing::padiUmkmFeeTiers();
+    $vendorTopMap = \App\Models\Vendor::query()->get(['name', 'top'])->mapWithKeys(fn ($vendor) => [mb_strtolower(trim($vendor->name)) => $vendor->topValue()])->all();
     $royaltyDalamPercent = \App\Support\OpportunityProductPricing::royaltyDalamPercent();
     $royaltyLuarPercent = \App\Support\OpportunityProductPricing::royaltyLuarPercent();
     $purchasingMode = $purchasingMode ?? false;
@@ -54,6 +55,7 @@
 @endphp
 <form method="POST" action="{{ $action }}" enctype="multipart/form-data" x-data="opportunityForm({{ \Illuminate\Support\Js::from([
     'products' => $initialProducts,
+    'vendorTopMap' => $vendorTopMap,
     'currency' => old('amount_currency', $opportunity->amount_currency ?: 'IDR'),
     'contacts' => $contactOptions,
     'customerAddresses' => $customerAddresses ?? [],
@@ -948,6 +950,11 @@
                                                         title="Margin total baris">
                                                 </td>
                                             </tr>
+                                            <tr x-show="cashPaymentDeduction(p) > 0" x-cloak>
+                                                <td colspan="3" class="py-1.5 pr-3 text-xs font-medium text-amber-700">Cost of Fund</td>
+                                                <td class="py-1.5 pr-3 text-right text-xs font-semibold tabular-nums text-amber-700"
+                                                    x-text="'− ' + formatIdWhole(cashPaymentDeduction(p))"></td>
+                                            </tr>
                                         </tbody>
                                     </table>
                                 </div>
@@ -1306,6 +1313,7 @@
         }
 
         const pphEnabled = config.pphEnabled !== false;
+        const vendorTopMap = config.vendorTopMap || {};
         const initialProducts = (config.products || []).map(p => {
             const taxCategory = p.tax_category ?? 'non_wapu';
             const itemKind = p.item_kind ?? 'barang';
@@ -1318,7 +1326,10 @@
             if (!royaltyType && p.has_royalty) royaltyType = 'luar';
             if (royaltyType !== 'dalam' && royaltyType !== 'luar') royaltyType = '';
             const base = discount > 0 ? discount : sell;
-            const margin = calcNetMargin(base, cost, taxCategory, itemKind, qty, royaltyType, shipping, pphEnabled);
+            let margin = calcNetMargin(base, cost, taxCategory, itemKind, qty, royaltyType, shipping, pphEnabled);
+            if (['CBD', 'cod'].includes(vendorTopMap[String(p.vendor || '').trim().toLocaleLowerCase()])) {
+                margin = Math.round((margin - (base * qty * 0.01)) * 100) / 100;
+            }
             const pphPct = pphPercentLookup(taxCategory, itemKind, pphEnabled);
             const pph = pphPct > 0 ? Math.round(base * (pphPct / 100) * 100) / 100 : 0;
             let denom = base;
@@ -1361,6 +1372,7 @@
 
         return {
             products: initialProducts,
+            vendorTopMap: config.vendorTopMap || {},
             editingField: null,
             selectedTaxCategory: config.initialTaxCategory || null,
             pphEnabled,
@@ -1811,13 +1823,19 @@
             marginAmount(p) {
                 const qty = this.lineQty(p);
                 const shipping = Math.max(0, Number(p.shipping_exclude) || 0) * qty;
+                const cashPaymentDeduction = this.cashPaymentDeduction(p);
                 // Zinit: GP total baris tanpa fee; Fee Zinit dipotong sekali di Total Margin (Fix GP).
                 if (this.appliesZinit(p)) {
                     const base = this.effectiveSellExclude(p) * qty;
                     const cost = (Number(p.cost_exclude) || 0) * qty;
-                    return this.round(base - this.pphAmount(p) - this.royaltyAmount(p) - cost - shipping);
+                    return this.round(base - this.pphAmount(p) - this.royaltyAmount(p) - cost - shipping - cashPaymentDeduction);
                 }
-                return this.round(this.grossMarginAmount(p) - this.pnbpAmount(p) - this.pph29Amount(p) - this.royaltyAmount(p) - shipping);
+                return this.round(this.grossMarginAmount(p) - this.pnbpAmount(p) - this.pph29Amount(p) - this.royaltyAmount(p) - shipping - cashPaymentDeduction);
+            },
+            cashPaymentDeduction(p) {
+                const top = this.vendorTopMap[String(p.vendor || '').trim().toLocaleLowerCase()];
+                if (!['CBD', 'cod'].includes(top)) return 0;
+                return this.round(this.effectiveSellExclude(p) * this.lineQty(p) * 0.01);
             },
             calcMarginPercent(p) {
                 const margin = this.marginAmount(p);

@@ -4,6 +4,7 @@ use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\ActivityMediaController;
 use App\Http\Controllers\Admin\BrandController;
 use App\Http\Controllers\Admin\CategoryController;
+use App\Http\Controllers\Admin\CustomerMergeController;
 use App\Http\Controllers\Admin\IndustryController;
 use App\Http\Controllers\Admin\OpportunityLogController;
 use App\Http\Controllers\Admin\PurchaseOrderLogController;
@@ -242,6 +243,10 @@ Route::middleware('auth')->group(function () {
         Route::put('/settings/terms', [SettingController::class, 'updateTerms'])->name('settings.terms.update');
         Route::get('/settings/shipping', [SettingController::class, 'editShipping'])->name('settings.shipping.edit');
         Route::put('/settings/shipping', [SettingController::class, 'updateShipping'])->name('settings.shipping.update');
+        Route::get('/settings/customer-merge', [CustomerMergeController::class, 'index'])->name('customer-merge.index');
+        Route::get('/settings/customer-merge/{account}', [CustomerMergeController::class, 'show'])->name('customer-merge.show');
+        Route::post('/settings/customer-merge/preview', [CustomerMergeController::class, 'preview'])->name('customer-merge.preview');
+        Route::post('/settings/customer-merge', [CustomerMergeController::class, 'merge'])->name('customer-merge.merge');
         Route::get('/settings/wilayah', [WilayahController::class, 'index'])->name('settings.wilayah.index');
         Route::post('/settings/wilayah/sync', [WilayahController::class, 'sync'])->name('settings.wilayah.sync');
         Route::post('/settings/wilayah/districts/sync', [WilayahController::class, 'syncDistricts'])->name('settings.wilayah.districts.sync');

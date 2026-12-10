@@ -958,6 +958,10 @@ class OpportunityProductPricing
         $sellTotal = round($effectiveSell * $qty, 2);
         $costTotal = round($costExclude * $qty, 2);
         $shippingTotal = round($shippingExclude * $qty, 2);
+        $cashPaymentDeduction = self::cashPaymentDeductionForVendor(
+            (string) ($row['vendor'] ?? ''),
+            $sellTotal
+        );
 
         $pphPercent = (in_array($taxCategory, [self::TAX_WAPU, self::TAX_PADI_UMKM], true) && ! $pphEnabled)
             ? 0.0
@@ -978,7 +982,7 @@ class OpportunityProductPricing
         $royalty = round(self::royalty($costExclude, $royaltyType) * $qty, 2);
         $grossMargin = self::grossMargin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty, $pphEnabled);
         $pph29 = self::pph29($sellTotal, $costTotal, $taxCategory, $itemKind, 0);
-        $margin = self::margin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty, $royaltyType, $shippingTotal, $pphEnabled);
+        $margin = round(self::margin($sellTotal, $costTotal, $taxCategory, $itemKind, 0, $qty, $royaltyType, $shippingTotal, $pphEnabled) - $cashPaymentDeduction, 2);
         $marginPercent = self::marginPercent($margin, $sellTotal, $taxCategory, $itemKind, 0, $qty, $pphEnabled);
 
         $zinitFeeTotal = (float) ($zinitFees['success_fee'] ?? 0);
@@ -1029,6 +1033,7 @@ class OpportunityProductPricing
             'royalty_percent' => $royaltyPercent,
             'royalty_applicable' => $hasRoyalty && $royalty > 0,
             'gross_margin' => $grossMargin,
+            'cash_payment_deduction' => $cashPaymentDeduction,
             'pph29' => $pph29,
             'pph29_percent' => self::appliesPph29($taxCategory) ? self::pph29Percent() : 0.0,
             'pph29_applicable' => self::appliesPph29($taxCategory),
@@ -1036,6 +1041,22 @@ class OpportunityProductPricing
             'margin_percent' => $marginPercent,
             'subtotal' => $subtotal,
         ]);
+    }
+
+    private static function cashPaymentDeductionForVendor(string $vendorName, float $sellTotal): float
+    {
+        static $cashVendors = null;
+        if ($cashVendors === null) {
+            $cashVendors = \App\Models\Vendor::query()
+                ->get(['name', 'top'])
+                ->filter(fn ($vendor) => in_array($vendor->topValue(), [\App\Support\CustomerTop::CASH, \App\Support\CustomerTop::COD], true))
+                ->mapWithKeys(fn ($vendor) => [mb_strtolower(trim($vendor->name)) => true])
+                ->all();
+        }
+
+        return isset($cashVendors[mb_strtolower(trim($vendorName))])
+            ? round(max(0, $sellTotal) * 0.01, 2)
+            : 0.0;
     }
 
     public static function defaultQuotationTerms(?float $ppnPercent = null): string
