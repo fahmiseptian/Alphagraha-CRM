@@ -1833,9 +1833,11 @@
                 return this.round(this.grossMarginAmount(p) - this.pnbpAmount(p) - this.pph29Amount(p) - this.royaltyAmount(p) - shipping - cashPaymentDeduction);
             },
             cashPaymentDeduction(p) {
+                return this.round(this.effectiveSellExclude(p) * this.lineQty(p) * this.cashPaymentRate(p));
+            },
+            cashPaymentRate(p) {
                 const top = this.vendorTopMap[String(p.vendor || '').trim().toLocaleLowerCase()];
-                if (!['CBD', 'cod'].includes(top)) return 0;
-                return this.round(this.effectiveSellExclude(p) * this.lineQty(p) * 0.01);
+                return ['CBD', 'cod'].includes(top) ? 0.01 : 0;
             },
             calcMarginPercent(p) {
                 const margin = this.marginAmount(p);
@@ -1892,17 +1894,18 @@
                 const qty = Math.max(this.lineQty(p), 0.0001);
                 // royaltyAmount sudah total → bagi qty agar rumus satuan tetap valid
                 const royalty = this.round(this.royaltyAmount(p) / qty);
-                if (cost <= 0 || pct <= 0) {
+                if (pct <= 0) {
                     return this.effectiveSellExclude(p);
                 }
 
                 const rPph = this.pphPercentFor(p) / 100;
+                const costOfFundRate = this.cashPaymentRate(p);
                 const isWapu = ['wapu', 'padi_umkm'].includes(p.tax_category || 'non_wapu');
                 const costInclude = this.round(cost * TAX_MULTIPLIER);
                 const pctDec = pct / 100;
 
                 if (isWapu) {
-                    const denom = (1 - rPph) * (1 - pctDec);
+                    const denom = (1 - rPph) * (1 - pctDec) - costOfFundRate;
                     if (denom <= 0) {
                         return this.effectiveSellExclude(p);
                     }
@@ -1910,8 +1913,8 @@
                 }
 
                 if (!this.appliesPph29(p)) {
-                    // % terhadap jual excl; margin = jual − PPH − modal − royalti − ongkir
-                    const denom = 1 - rPph - pctDec;
+                    // % terhadap jual excl; margin also deducts Cost of Fund.
+                    const denom = 1 - rPph - costOfFundRate - pctDec;
                     if (denom <= 0) return this.effectiveSellExclude(p);
                     return this.round((cost + royalty + shipping) / denom);
                 }
@@ -1923,7 +1926,7 @@
                 for (let i = 0; i < 10; i++) {
                     const pnbpTotal = calcPnbpFromInclude(this.round(base * TAX_MULTIPLIER * qty));
                     const pnbp = this.round(pnbpTotal / qty);
-                    const coeff = (1 - rPph) * (1 - pctDec) - r29;
+                    const coeff = (1 - rPph) * (1 - pctDec) - r29 - costOfFundRate;
                     if (coeff <= 0) {
                         return this.effectiveSellExclude(p);
                     }
@@ -1972,6 +1975,11 @@
                 }
                 this.refreshDiscountFromMargin();
             },
+            onVendorChange(p) {
+                p._lockMarginPercent = false;
+                p.margin_percent = this.calcMarginPercent(p);
+                this.refreshDiscountFromMargin();
+            },
             onCostChange(p) {
                 if (p.cost_foreign) {
                     const fx = Number(p.cost_fx) || 0;
@@ -1995,15 +2003,18 @@
                 let pct = Number(p.margin_percent) || 0;
                 const isWapu = ['wapu', 'padi_umkm'].includes(p.tax_category || 'non_wapu');
                 const rPph = this.pphPercentFor(p) / 100;
+                const costOfFundRate = this.cashPaymentRate(p);
                 const r29 = this.appliesPph29(p) ? (Number(this.pph29Percent) || 0) / 100 : 0;
                 // Wapu/Inaproc: % vs (jual−PPH). Non-wapu: coeff 1−rPph−pct > 0.
                 let maxPct = Math.max(100 - 0.01, 0);
                 if (this.appliesPph29(p) && (1 - rPph) > 0) {
-                    maxPct = Math.max((1 - r29 / (1 - rPph)) * 100 - 0.01, 0);
+                    maxPct = Math.max((1 - (r29 + costOfFundRate) / (1 - rPph)) * 100 - 0.01, 0);
                 } else if (isWapu) {
-                    maxPct = Math.max(100 - 0.01, 0);
+                    maxPct = Math.max((1 - costOfFundRate / (1 - rPph)) * 100 - 0.01, 0);
                 } else if (rPph > 0) {
-                    maxPct = Math.max((1 - rPph) * 100 - 0.01, 0);
+                    maxPct = Math.max((1 - rPph - costOfFundRate) * 100 - 0.01, 0);
+                } else {
+                    maxPct = Math.max((1 - costOfFundRate) * 100 - 0.01, 0);
                 }
                 if (pct < 0) pct = 0;
                 if (pct > maxPct) pct = maxPct;
@@ -2426,6 +2437,7 @@
                 $el.on('change.crmVendor select2:clear.crmVendor', () => {
                     if (!this.products[index]) return;
                     this.products[index].vendor = $el.val() || '';
+                    this.onVendorChange(this.products[index]);
                 });
                 $el.on('select2:select.crmVendor', async (event) => {
                     if (!this.products[index]) return;
@@ -2435,6 +2447,7 @@
                         return;
                     }
                     this.products[index].vendor = $el.val() || '';
+                    this.onVendorChange(this.products[index]);
                 });
 
                 const vendor = this.products[index]?.vendor || '';
@@ -2482,6 +2495,7 @@
                     $el.val(savedName).trigger('change.select2');
                     if (this.products[index]) {
                         this.products[index][field] = savedName;
+                        if (field === 'vendor') this.onVendorChange(this.products[index]);
                     }
                 } catch (error) {
                     window.alert(error.message || 'Gagal menambah data master.');

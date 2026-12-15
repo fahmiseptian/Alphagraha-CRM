@@ -18,11 +18,14 @@ use App\Support\PaymentLevel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class CustomerController extends Controller
 {
     use ScopesToUser;
+
+    private const UNASSIGNED_SALES_FILTER = '__no_sales__';
 
     public function __construct(
         protected EspoEntityWriter $writer,
@@ -38,7 +41,48 @@ class CustomerController extends Controller
         $filters = $this->customerFilters($request);
         $query = $this->filteredCustomerQuery($filters);
 
-        $accounts = $query->orderByDesc('account.created_at')->paginate(15)->withQueryString();
+        $sortableColumns = [
+            'name' => 'account.name',
+            'type' => 'account.type',
+            'industry' => 'account.industry',
+            'level' => 'account.crm_payment_level',
+            'contact' => 'contact',
+            'sales' => 'sales',
+            'deal' => 'opportunities_count',
+        ];
+        $sort = (string) $request->query('sort', '');
+        $direction = strtolower((string) $request->query('direction', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        if (array_key_exists($sort, $sortableColumns)) {
+            $query->reorder();
+            if ($sort === 'contact') {
+                $emailSort = DB::table('entity_email_address')
+                    ->join('email_address', 'email_address.id', '=', 'entity_email_address.email_address_id')
+                    ->select('email_address.name')
+                    ->whereColumn('entity_email_address.entity_id', 'account.id')
+                    ->where('entity_email_address.entity_type', 'Account')
+                    ->where('entity_email_address.deleted', 0)
+                    ->orderByDesc('entity_email_address.primary')
+                    ->limit(1);
+                $query->orderBy($emailSort, $direction);
+            } elseif ($sort === 'sales') {
+                $salesSort = DB::table('user')
+                    ->selectRaw("COALESCE(NULLIF(user.name, ''), user.user_name)")
+                    ->whereColumn('user.id', 'account.assigned_user_id')
+                    ->where('user.deleted', 0)
+                    ->limit(1);
+                $query->orderBy($salesSort, $direction);
+            } else {
+                $query->orderBy($sortableColumns[$sort], $direction);
+            }
+            $query->orderBy('account.name');
+        } else {
+            $sort = '';
+            $direction = 'desc';
+            $query->orderByDesc('account.created_at')->orderBy('account.name');
+        }
+
+        $accounts = $query->paginate(15)->withQueryString();
 
         $types = $this->scopeAssigned(Account::query())
             ->whereNotNull('type')->where('type', '<>', '')
@@ -51,6 +95,8 @@ class CustomerController extends Controller
 
         return view('customers.index', [
             'accounts' => $accounts,
+            'sort' => $sort,
+            'direction' => $direction,
             'search' => $filters['search'],
             'type' => $filters['type'],
             'types' => $types,
@@ -156,7 +202,11 @@ class CustomerController extends Controller
             $query->where('account.type', $filters['type']);
         }
 
-        if ($filters['assignedUserId'] !== null) {
+        if ($filters['assignedUserId'] === self::UNASSIGNED_SALES_FILTER) {
+            $query->where(function ($q) {
+                $q->whereNull('account.assigned_user_id')->orWhere('account.assigned_user_id', '');
+            });
+        } elseif ($filters['assignedUserId'] !== null) {
             $query->where('account.assigned_user_id', $filters['assignedUserId']);
         }
 
@@ -192,6 +242,9 @@ class CustomerController extends Controller
         $id = trim((string) $raw);
         if ($id === '') {
             return null;
+        }
+        if ($id === self::UNASSIGNED_SALES_FILTER) {
+            return self::UNASSIGNED_SALES_FILTER;
         }
 
         $exists = EspoUser::query()->activeSales()->where('id', $id)->exists();

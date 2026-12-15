@@ -16,6 +16,10 @@
         || ($type ?? '') !== ''
         || ($industryFilter ?? '') !== ''
         || ($missingIndustry ?? false);
+    $sortHref = fn (string $column) => route('customers.index', array_merge($filterQuery, [
+        'sort' => $column,
+        'direction' => ($sort ?? '') === $column && ($direction ?? '') === 'asc' ? 'desc' : 'asc',
+    ]));
 @endphp
 
 @section('content')
@@ -53,6 +57,7 @@
                     <label class="crm-label">Sales</label>
                     <select name="assigned_user_id" class="select2 select2-search w-full" data-placeholder="Semua sales">
                         <option value="">Semua sales</option>
+                        <option value="__no_sales__" @selected(($assignedUserId ?? '') === '__no_sales__')>No Sales</option>
                         @foreach ($salesUsers as $user)
                             <option value="{{ $user->id }}" @selected(($assignedUserId ?? '') === $user->id)>
                                 {{ $user->display_name }}
@@ -154,13 +159,18 @@
             <table class="crm-table">
                 <thead>
                     <tr>
-                        <th>Customer</th>
-                        <th>Contact</th>
-                        <th>Type</th>
-                        <th>Industry</th>
-                        <th>Level</th>
-                        <th>Sales</th>
-                        <th class="text-center">Deal</th>
+                        @foreach (['name' => 'Customer', 'contact' => 'Contact', 'type' => 'Type', 'industry' => 'Industry', 'level' => 'Level', 'sales' => 'Sales', 'deal' => 'Deal'] as $column => $label)
+                            <th @if ($column === 'deal') class="text-center" @endif aria-sort="{{ ($sort ?? '') === $column ? (($direction ?? 'asc') === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                <a href="{{ $sortHref($column) }}" class="inline-flex items-center gap-1.5 whitespace-nowrap transition hover:text-brand-700">
+                                    {{ $label }}
+                                    @if (($sort ?? '') === $column)
+                                        <i class="bi bi-sort-{{ ($direction ?? 'asc') === 'asc' ? 'down-alt' : 'up' }} text-brand-600" aria-hidden="true"></i>
+                                    @else
+                                        <i class="bi bi-arrow-down-up text-slate-300" aria-hidden="true"></i>
+                                    @endif
+                                </a>
+                            </th>
+                        @endforeach
                         <th></th>
                     </tr>
                 </thead>

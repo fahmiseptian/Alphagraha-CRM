@@ -1271,6 +1271,11 @@
                         </div>
                     @endif
                 </div>
+            @elseif ($opportunity->topNeedsApproval())
+                <div class="flex flex-col items-center justify-center gap-3 py-4 text-center">
+                    <span class="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600"><i class="bi bi-lock text-2xl"></i></span>
+                    <p class="text-sm text-slate-600">TOP Opportunity menunggu approval. QO belum bisa dibuat sampai approval TOP selesai.</p>
+                </div>
             @elseif (! $opportunity->canCreateQuotation())
                 <div class="flex flex-col items-center justify-center gap-3 py-4 text-center">
                     <span class="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500"><i class="bi bi-slash-circle text-2xl"></i></span>

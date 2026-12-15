@@ -1182,7 +1182,7 @@ class Opportunity extends Model implements HasMedia
      */
     public function canCreateQuotation(): bool
     {
-        return ! $this->skipsApproval();
+        return ! $this->skipsApproval() && ! $this->topNeedsApproval();
     }
 
     /**
@@ -1199,6 +1199,10 @@ class Opportunity extends Model implements HasMedia
             return null;
         }
 
+        if ($this->topNeedsApproval()) {
+            return 'TOP Opportunity masih menunggu approval. QO terkunci sampai approval TOP selesai.';
+        }
+
         return 'Quotation hanya bisa dibuat mulai stage Proposal. Stage Prospecting dan Qualification belum diizinkan.';
     }
 
@@ -1207,6 +1211,10 @@ class Opportunity extends Model implements HasMedia
     {
         if ($this->canOpenQuotation()) {
             return null;
+        }
+
+        if ($this->topNeedsApproval()) {
+            return 'QO terkunci karena TOP Opportunity masih menunggu approval.';
         }
 
         return 'Quotation terkunci. Pindahkan / lanjutkan opportunity ke tahap Proposal untuk membuka QO.';

@@ -104,6 +104,7 @@
                     $nav[] = ['dashboard.catalog-index', 'Brand & Kategori', 'bi-bar-chart-steps'];
                 }
                 if ($user->canViewCustomers()) {
+                    $nav[] = ['customers.category-analytic', 'Customer Category', 'bi-pie-chart'];
                     $nav[] = ['customers.index', 'Customers', 'bi-people'];
                 }
                 if ($user->canCreateOpportunity() || ($user->canViewOpportunities() && ! $user->isPurchasing() && ! $user->isFinance() && ! $user->isInvoice())) {
@@ -166,6 +167,8 @@
                     $active = match (true) {
                         $route === 'dashboard' => request()->routeIs('dashboard'),
                         $route === 'dashboard.catalog-index' => request()->routeIs('dashboard.catalog-index', 'dashboard.catalog'),
+                        $route === 'customers.category-analytic' => request()->routeIs('customers.category-analytic'),
+                        $route === 'customers.index' => request()->routeIs('customers.*') && ! request()->routeIs('customers.category-analytic'),
                         default => request()->routeIs(Str::before($route, '.').'.*') || request()->routeIs($route),
                     };
                 @endphp
