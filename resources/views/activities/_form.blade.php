@@ -1,6 +1,7 @@
 @php
     $isCreate = ($method ?? 'POST') === 'POST';
     $isEventTraining = old('type', $activity->type) === \App\Models\Activity::TYPE_EVENT_TRAINING;
+    $completionIsDue = $activity->exists && $activity->completionEvidenceIsRequired();
 @endphp
 <x-card>
     <form method="POST" action="{{ $action }}" class="space-y-5" @if ($isCreate) id="activity-create-form" @endif>
@@ -40,6 +41,15 @@
             <textarea name="description" rows="3" class="crm-field">{{ old('description', $activity->description) }}</textarea>
         </div>
 
+        <div>
+            <label class="crm-label">Hasil @if ($completionIsDue)<span class="text-red-500">*</span>@endif</label>
+            <textarea name="result" rows="3" class="crm-field" placeholder="Isi dengan Hasil acara" @required($completionIsDue)>{{ old('result', $activity->result) }}</textarea>
+            @if ($completionIsDue)
+                <p class="mt-1 text-xs text-amber-700">Waktu activity sudah lewat. Hasil dan bukti kegiatan wajib dilengkapi sebelum disimpan. <a href="{{ route('activities.show', $activity) }}" class="font-medium underline">Unggah bukti di halaman detail</a>.</p>
+            @endif
+            @error('proof')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+        </div>
+
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div class="{{ $isEventTraining ? 'hidden' : '' }}">
                 <label class="crm-label" id="activity-account-label">{{ $isEventTraining ? '' : 'Customer' }} @unless ($isEventTraining)<span class="text-red-500">*</span>@endunless</label>
@@ -54,10 +64,10 @@
                 <div class="mb-1 flex items-center justify-between gap-2">
                     <label class="crm-label mb-0" id="activity-contact-label">{{ $isEventTraining ? '' : 'PIC Customer' }} @unless ($isEventTraining)<span class="text-red-500">*</span>@endunless</label>
                     @if (auth()->user()?->canCreateCustomerContact())
-                        <a id="activity-add-contact" href="{{ route('contacts.create') }}" target="_blank" rel="noopener"
+                        <button type="button" id="activity-add-contact" aria-haspopup="dialog"
                            class="hidden whitespace-nowrap text-xs font-medium text-brand-600 hover:underline">
                             <i class="bi bi-person-plus"></i> Tambah PIC
-                        </a>
+                        </button>
                     @endif
                 </div>
                 <select name="contact_id" id="activity-contact" {{ $isEventTraining ? '' : 'required' }} class="select2 w-full" data-placeholder="Pilih customer terlebih dahulu">
@@ -110,7 +120,13 @@
                 </select>
             </div>
             <div>
-                <label class="crm-label">PIC Vendor <span class="text-red-500">*</span></label>
+                <div class="mb-1 flex items-center justify-between gap-2">
+                    <label class="crm-label mb-0" for="activity-vendor-pic">PIC Vendor <span class="text-red-500">*</span></label>
+                    <button type="button" id="activity-add-vendor-pic" aria-haspopup="dialog"
+                            class="hidden whitespace-nowrap text-xs font-medium text-brand-600 hover:underline">
+                        <i class="bi bi-person-plus"></i> Tambah PIC
+                    </button>
+                </div>
                 <select name="vendor_pic_id" id="activity-vendor-pic" class="select2 w-full" data-placeholder="Pilih vendor terlebih dahulu">
                     <option value="">Pilih vendor terlebih dahulu</option>
                     @foreach ($vendorPics as $pic)
@@ -163,6 +179,55 @@
     </form>
 </x-card>
 
+@auth
+    <dialog id="activity-vendor-pic-dialog" aria-labelledby="vendor-pic-title" class="m-auto w-full max-w-xl rounded-xl p-6 shadow-xl backdrop:bg-slate-900/40">
+        <h2 id="vendor-pic-title" class="mb-4 text-lg font-semibold text-slate-900">Tambah PIC Vendor</h2>
+        <form method="POST" action="{{ route('activities.vendor-pics.store') }}" class="space-y-5">
+            @csrf
+            <p role="alert" class="hidden whitespace-pre-line text-sm text-red-700"></p>
+            <input type="hidden" name="vendor_id">
+            <div>
+                <span class="crm-label">Vendor</span>
+                <p data-vendor-name class="text-sm font-medium text-slate-800"></p>
+            </div>
+            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div>
+                    <label class="crm-label" for="vendor-pic-name">Nama <span class="text-red-500">*</span></label>
+                    <input id="vendor-pic-name" name="name" required maxlength="255" class="crm-field">
+                </div>
+                <div>
+                    <label class="crm-label" for="vendor-pic-role">Job Role</label>
+                    <input id="vendor-pic-role" name="job_role" maxlength="150" class="crm-field">
+                </div>
+                <div>
+                    <label class="crm-label" for="vendor-pic-email">Email</label>
+                    <input id="vendor-pic-email" type="email" name="email" maxlength="150" class="crm-field">
+                </div>
+                <div>
+                    <label class="crm-label" for="vendor-pic-phone">Phone</label>
+                    <input id="vendor-pic-phone" type="tel" name="phone" maxlength="50" class="crm-field">
+                </div>
+            </div>
+            <div class="flex gap-2 border-t border-slate-100 pt-5">
+                <x-btn type="submit" icon="bi-save">Simpan PIC</x-btn>
+                <x-btn variant="secondary" data-cancel>Batal</x-btn>
+            </div>
+        </form>
+    </dialog>
+@endauth
+
+@if (auth()->user()?->canCreateCustomerContact())
+    <dialog id="activity-pic-dialog" aria-labelledby="activity-pic-title" class="m-auto w-full max-w-xl rounded-xl p-6 shadow-xl backdrop:bg-slate-900/40">
+        <h2 id="activity-pic-title" class="mb-4 text-lg font-semibold text-slate-900">Tambah PIC Customer</h2>
+        @include('contacts._form', [
+            'isPicDialog' => true,
+            'action' => route('contacts.store'),
+            'method' => 'POST',
+            'contact' => new \App\Models\Espo\Contact(),
+        ])
+    </dialog>
+@endif
+
 <script>
 (function () {
     const select = document.getElementById('activity-type');
@@ -203,7 +268,7 @@
         url.searchParams.set('type', type.value);
         window.location.assign(url.toString());
     };
-    const sync = function () {
+    const sync = function (newPicId) {
         const event = type.value === 'event_training'
             || type.options[type.selectedIndex]?.textContent.trim() === 'Event/Training';
         partners.classList.toggle('hidden', !event);
@@ -217,14 +282,22 @@
         if (contactLabel) contactLabel.innerHTML = event ? '' : 'PIC Customer <span class="text-red-500">*</span>';
         if (contactHelp) contactHelp.classList.toggle('hidden', event);
         const vendorId = vendor.value;
+        document.getElementById('activity-add-vendor-pic')?.classList.toggle('hidden', !vendorId);
         const options = vendorPicOptions.filter(o => o.dataset.vendor === vendorId);
-        const selected = options.some(o => o.value === vendorPic.value) ? vendorPic.value : '';
-        if (window.CrmSelect2) window.CrmSelect2.setOptions(vendorPic, options.map(o => ({id: o.value, text: o.textContent.trim()})), selected, vendorId ? 'Pilih PIC vendor' : 'Pilih vendor terlebih dahulu');
+        const picId = typeof newPicId === 'string' ? newPicId : vendorPic.value;
+        const selected = options.some(o => o.value === picId) ? picId : '';
+        const placeholder = vendorId ? 'Pilih PIC vendor' : 'Pilih vendor terlebih dahulu';
+        if (window.CrmSelect2) {
+            window.CrmSelect2.setOptions(vendorPic, options.map(o => ({id: o.value, text: o.textContent.trim()})), selected, placeholder);
+        } else {
+            vendorPic.replaceChildren(new Option(placeholder, ''), ...options.map(o => o.cloneNode(true)));
+            vendorPic.value = selected;
+        }
     };
+    bindActivityPicDialog('vendor', vendor, vendorPicOptions, sync);
     const syncAccounts = function () {
         const selectedAccount = account.value;
-        // Customer tetap mengikuti daftar milik pembuat Activity.
-        // Perubahan Assigned to hanya menentukan penerima Activity, bukan memfilter Customer.
+        // Customer access follows the signed-in user's role, not the selected assignee.
         const available = accountOptions;
         const selected = available.some(option => option.value === selectedAccount) ? selectedAccount : '';
         if (window.CrmSelect2) {
@@ -258,28 +331,22 @@
     } else {
         initActivityTypeSwitcher();
     }
-})();
-</script>
 
-<script>
-(function () {
     const initContactSwitcher = function () {
     const account = document.getElementById('activity-account');
     const contact = document.getElementById('activity-contact');
     const addContact = document.getElementById('activity-add-contact');
     if (!account || !contact) return;
-    const accountPlaceholder = account.options[0].cloneNode(true);
     const contactOptions = Array.from(contact.options).slice(1).map(option => option.cloneNode(true));
 
-    const syncContacts = function () {
+    const syncContacts = function (newContactId) {
         const accountId = account.value;
-        const selectedContactId = contact.value;
+        const selectedContactId = typeof newContactId === 'string' ? newContactId : contact.value;
         const availableContacts = contactOptions.filter(option => !!accountId && option.dataset.account === accountId);
         contact.disabled = false;
         const placeholder = !accountId ? 'Pilih customer terlebih dahulu' : (availableContacts.length ? 'Pilih PIC customer' : 'Belum ada PIC untuk customer ini');
         const selected = availableContacts.some(option => option.value === selectedContactId) ? selectedContactId : '';
         if (addContact) {
-            addContact.href = @json(route('contacts.create')) + (accountId ? '?account_id=' + encodeURIComponent(accountId) : '');
             addContact.classList.toggle('hidden', !accountId);
         }
         if (window.CrmSelect2) {
@@ -294,6 +361,8 @@
         }
     };
 
+    bindActivityPicDialog('account', account, contactOptions, syncContacts);
+
     if (window.jQuery) {
         window.jQuery(account).on('change', syncContacts);
     } else {
@@ -301,6 +370,58 @@
     }
     syncContacts();
     };
+
+    function bindActivityPicDialog(key, parent, options, sync) {
+        const isVendor = key === 'vendor';
+        const addContact = document.getElementById(isVendor ? 'activity-add-vendor-pic' : 'activity-add-contact');
+        if (!addContact) return;
+        const dialog = document.getElementById(isVendor ? 'activity-vendor-pic-dialog' : 'activity-pic-dialog');
+        const form = dialog.querySelector('form');
+        const error = form.querySelector('[role="alert"]');
+        const save = form.querySelector('[type="submit"]');
+        const cancel = form.querySelector('[data-cancel]');
+
+        addContact.addEventListener('click', () => {
+            if (!parent.value) return;
+            form.reset();
+            form.elements[key + '_id'].value = parent.value;
+            form.querySelector('[data-customer-name], [data-vendor-name]').textContent = parent.selectedOptions[0].textContent.trim();
+            error.classList.add('hidden');
+            dialog.showModal();
+            form.elements[isVendor ? 'name' : 'first_name'].focus();
+        });
+        cancel.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('cancel', event => {
+            if (save.disabled) event.preventDefault();
+        });
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (save.disabled) return;
+            save.disabled = cancel.disabled = true;
+            error.classList.add('hidden');
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    body: new FormData(form),
+                    headers: { Accept: 'application/json' },
+                });
+                const data = await response.json().catch(() => null);
+                if (!response.ok || !data?.id) {
+                    throw new Error(data?.errors ? Object.values(data.errors).flat().join('\n') : 'Gagal menyimpan PIC. Silakan coba lagi.');
+                }
+                const option = new Option(data.name + (data.job_role ? ' · ' + data.job_role : ''), data.id);
+                option.dataset[key] = data[key + '_id'];
+                options.push(option);
+                if (parent.value === option.dataset[key]) sync(option.value);
+                dialog.close();
+            } catch (err) {
+                error.textContent = err.message;
+                error.classList.remove('hidden');
+            } finally {
+                save.disabled = cancel.disabled = false;
+            }
+        });
+    }
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', initContactSwitcher);

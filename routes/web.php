@@ -72,6 +72,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
     Route::get('/customers/export', [CustomerController::class, 'export'])->name('customers.export');
     Route::get('/customers/create', [CustomerController::class, 'create'])->name('customers.create');
+    Route::get('/customers/name-options', [CustomerController::class, 'nameOptions'])->name('customers.name-options');
     Route::post('/customers', [CustomerController::class, 'store'])->name('customers.store');
     Route::get('/customers/{id}', [CustomerController::class, 'show'])->name('customers.show');
     Route::get('/customers/{id}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
@@ -189,6 +190,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/opportunities/{opportunity}/sales-orders', [OpportunitySalesOrderController::class, 'store'])->name('opportunities.sales-orders.store');
 
     // Aktivitas & Task
+    Route::post('/activities/vendor-pics', [ActivityController::class, 'storeVendorPic'])->name('activities.vendor-pics.store');
     Route::resource('activities', ActivityController::class)->except(['show']);
     Route::get('/activities/{activity}', [ActivityController::class, 'show'])->name('activities.show');
     Route::patch('/activities/{activity}/complete', [ActivityController::class, 'complete'])->name('activities.complete');

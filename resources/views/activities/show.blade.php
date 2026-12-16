@@ -2,6 +2,9 @@
 @section('title', 'Activity Detail')
 
 @section('content')
+@php
+    $missingEvidence = $activity->completionEvidenceIsRequired() && ! $activity->completionEvidenceSubmitted();
+@endphp
 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
     <div>
         <a href="{{ route('activities.index') }}" class="text-sm text-slate-500 hover:text-slate-700"><i class="bi bi-arrow-left"></i> Kembali ke Activities</a>
@@ -9,9 +12,17 @@
         <p class="mt-1 text-sm text-slate-500">{{ $activity->typeLabel() }} · {{ $activity->statusLabel() }}</p>
     </div>
     @unless (auth()->user()->isFinance())
-        <div class="flex gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <a href="{{ $activity->googleCalendarUrl() }}" target="_blank" rel="noopener" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="bi bi-calendar-plus"></i> Google Calendar</a>
             <x-btn href="{{ route('activities.edit', $activity) }}" icon="bi-pencil">Edit</x-btn>
+            @if (in_array($activity->status, ['planned', 'in_progress'], true)
+                && (auth()->user()->isAdmin() || $activity->assigned_to === auth()->id() || $activity->created_by === auth()->id()))
+                <form method="POST" action="{{ route('activities.complete', $activity) }}">
+                    @csrf
+                    @method('PATCH')
+                    <x-btn type="submit" icon="bi-check-lg" :disabled="$missingEvidence">Selesai</x-btn>
+                </form>
+            @endif
         </div>
     @endunless
 </div>
@@ -61,18 +72,34 @@
 
 <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
     <div class="space-y-5 lg:col-span-2">
+        @if ($missingEvidence)
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Waktu activity sudah selesai. Lengkapi <strong>Hasil</strong> melalui tombol Edit dan unggah <strong>Bukti</strong> sebelum data dianggap lengkap.
+            </div>
+        @endif
         <x-card>
             <h2 class="mb-4 text-base font-semibold text-slate-800">Informasi Activity</h2>
             <dl class="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Acara</dt><dd class="mt-1 font-medium text-slate-800">{{ $activity->subject }}</dd></div>
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Jenis</dt><dd class="mt-1 text-slate-700">{{ $activity->typeLabel() }}</dd></div>
-                <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Customer</dt><dd class="mt-1 text-slate-700">{{ $activity->account?->name ?? '—' }}</dd></div>
-                <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">PIC Customer</dt>
-                    <dd class="mt-1 font-medium text-slate-800">{{ $activity->contact?->full_name ?? '—' }}</dd>
-                    @if ($activity->contact?->job_role)<dd class="text-sm text-slate-500">{{ $activity->contact->job_role }}</dd>@endif
-                    @if ($activity->contact?->phone)<dd class="text-sm text-slate-500"><i class="bi bi-telephone"></i> {{ $activity->contact->phone }}</dd>@endif
-                    @if ($activity->contact?->email)<dd class="text-sm text-slate-500"><i class="bi bi-envelope"></i> {{ $activity->contact->email }}</dd>@endif
-                </div>
+                @if ($activity->isEventTraining())
+                    <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Brand</dt><dd class="mt-1 text-slate-700">{{ $activity->brand?->name ?? '—' }}</dd></div>
+                    <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Vendor</dt><dd class="mt-1 text-slate-700">{{ $activity->vendor?->name ?? '—' }}</dd></div>
+                    <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">PIC Vendor</dt>
+                        <dd class="mt-1 font-medium text-slate-800">{{ $activity->vendorPic?->name ?? '—' }}</dd>
+                        @if ($activity->vendorPic?->job_role)<dd class="text-sm text-slate-500">{{ $activity->vendorPic->job_role }}</dd>@endif
+                        @if ($activity->vendorPic?->phone)<dd class="text-sm text-slate-500"><i class="bi bi-telephone"></i> {{ $activity->vendorPic->phone }}</dd>@endif
+                        @if ($activity->vendorPic?->email)<dd class="text-sm text-slate-500"><i class="bi bi-envelope"></i> {{ $activity->vendorPic->email }}</dd>@endif
+                    </div>
+                @else
+                    <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Customer</dt><dd class="mt-1 text-slate-700">{{ $activity->account?->name ?? '—' }}</dd></div>
+                    <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">PIC Customer</dt>
+                        <dd class="mt-1 font-medium text-slate-800">{{ $activity->contact?->full_name ?? '—' }}</dd>
+                        @if ($activity->contact?->job_role)<dd class="text-sm text-slate-500">{{ $activity->contact->job_role }}</dd>@endif
+                        @if ($activity->contact?->phone)<dd class="text-sm text-slate-500"><i class="bi bi-telephone"></i> {{ $activity->contact->phone }}</dd>@endif
+                        @if ($activity->contact?->email)<dd class="text-sm text-slate-500"><i class="bi bi-envelope"></i> {{ $activity->contact->email }}</dd>@endif
+                    </div>
+                @endif
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Lokasi</dt><dd class="mt-1 text-slate-700">{{ $activity->location ?: 'Belum diisi' }}</dd></div>
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">PIC Internal</dt><dd class="mt-1 text-slate-700">{{ $activity->assignee?->display_name ?? $activity->assignee?->name ?? '—' }}</dd></div>
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">From · Mulai</dt><dd class="mt-1 text-slate-700">{{ $activity->starts_at?->translatedFormat('d M Y, H:i') ?? '—' }}</dd></div>
@@ -86,6 +113,10 @@
             <div class="mt-5 border-t border-slate-100 pt-4">
                 <h3 class="text-xs font-medium uppercase tracking-wide text-slate-400">Catatan</h3>
                 <div class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{{ $activity->description ?: 'Tidak ada catatan.' }}</div>
+            </div>
+            <div class="mt-5 border-t border-slate-100 pt-4">
+                <h3 class="text-xs font-medium uppercase tracking-wide text-slate-400">Hasil @if ($activity->completionEvidenceIsRequired())<span class="text-red-500">*</span>@endif</h3>
+                <div class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{{ $activity->result ?: 'Belum ada hasil.' }}</div>
             </div>
         </x-card>
     </div>

@@ -669,7 +669,43 @@ class NotificationService
 
         $this->syncOpportunityDeadlines($user, $until);
         $this->syncActivityDeadlines($user, $until);
+        $this->syncActivityCompletionRequirements($user);
         $this->dedupePendingRequestNotifications($user->id);
+    }
+
+    /** Notify activity stakeholders after its end time until result and proof are submitted. */
+    protected function syncActivityCompletionRequirements(User $user): void
+    {
+        Activity::query()
+            ->whereNotNull('ends_at')
+            ->where('ends_at', '<=', now())
+            ->whereNotIn('type', Activity::COMPLETION_EVIDENCE_OPTIONAL_TYPES)
+            ->where(function ($query) use ($user) {
+                $query->where('assigned_to', $user->id)
+                    ->orWhere('created_by', $user->id)
+                    ->orWhereHas('participants', fn ($participants) => $participants->whereKey($user->id));
+            })
+            ->orderBy('ends_at')
+            ->limit(100)
+            ->get()
+            ->each(function (Activity $activity) use ($user) {
+                if (filled(trim((string) $activity->result)) && $activity->getMedia('proof')->isNotEmpty()) {
+                    $this->markActioned(CrmNotification::TYPE_ACTIVITY_DUE, ['activity_id' => $activity->id]);
+
+                    return;
+                }
+
+                $this->notify(
+                    $user->id,
+                    CrmNotification::TYPE_ACTIVITY_DUE,
+                    'Lengkapi hasil dan bukti activity: '.$activity->subject,
+                    'Waktu activity sudah selesai. Silakan isi Hasil dan unggah bukti kegiatan.',
+                    route('activities.show', $activity),
+                    showPopup: true,
+                    uniqueKey: 'activity_completion:'.$activity->id.':'.$user->id,
+                    data: ['activity_id' => $activity->id, 'completion_required' => true],
+                );
+            });
     }
 
     /**
@@ -904,6 +940,18 @@ class NotificationService
                 }
 
                 $activity = Activity::query()->find($activityId);
+                if ($activity && ($notification->data['completion_required'] ?? false)) {
+                    if ($activity->completionEvidenceSubmitted()) {
+                        $notification->delete();
+                    } elseif ($activity->completionEvidenceIsRequired()) {
+                        return;
+                    } else {
+                        $notification->delete();
+                    }
+
+                    return;
+                }
+
                 if (! $activity
                     || in_array($activity->status, ['completed', 'cancelled'], true)
                     || ! $activity->reminder_at

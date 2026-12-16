@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ScopesToUser;
 use App\Models\Activity;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -26,6 +27,11 @@ class ActivityMediaController extends Controller
             ->usingFileName($request->file('file')->getClientOriginalName())
             ->toMediaCollection($request->collection);
 
+        if ($request->collection === 'proof' && $activity->completeIfEvidenceSubmitted()) {
+            $activity->save();
+            app(NotificationService::class)->markActivityDueActioned($activity);
+        }
+
         return back()->with('success', 'Media berhasil diunggah.');
     }
 
@@ -40,6 +46,12 @@ class ActivityMediaController extends Controller
 
         if (! in_array($media->collection_name, array_keys(Activity::MEDIA_COLLECTIONS), true)) {
             abort(404);
+        }
+
+        if ($media->collection_name === 'proof'
+            && $activity->completionEvidenceIsRequired()
+            && $activity->getMedia('proof')->count() <= 1) {
+            return back()->with('error', 'Bukti wajib tetap tersedia setelah waktu activity selesai.');
         }
 
         $media->delete();

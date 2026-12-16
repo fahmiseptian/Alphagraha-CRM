@@ -74,7 +74,16 @@ class ContactController extends Controller
 
         $account = $this->scopeAssigned(Account::query())->findOrFail($data['account_id']);
 
-        $this->contacts->createForAccount($account, $data);
+        $contact = $this->contacts->createForAccount($account, $data);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'id' => $contact->getKey(),
+                'account_id' => $account->getKey(),
+                'name' => $contact->full_name,
+                'job_role' => $contact->job_role,
+            ], 201);
+        }
 
         return redirect()->route('contacts.index')
             ->with('success', 'Contact added successfully.');

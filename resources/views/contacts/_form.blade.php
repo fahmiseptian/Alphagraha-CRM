@@ -2,7 +2,9 @@
     @csrf
     @if (($method ?? 'POST') === 'PUT')@method('PUT')@endif
 
-    @if ($errors->any())
+    @if ($isPicDialog ?? false)
+        <p role="alert" class="mb-4 hidden whitespace-pre-line text-sm text-red-700"></p>
+    @elseif ($errors->any())
         <div class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <ul class="list-inside list-disc space-y-1">
                 @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
@@ -13,6 +15,10 @@
     <div class="space-y-5">
         <div>
             <label class="crm-label">Customer <span class="text-red-500">*</span></label>
+            @if ($isPicDialog ?? false)
+                <input type="hidden" name="account_id">
+                <p data-customer-name class="text-sm font-medium text-slate-800"></p>
+            @else
             <select name="account_id" required class="select2 select2-search w-full" data-placeholder="— Select customer —">
                 <option value="">— Select customer —</option>
                 @foreach ($accounts as $account)
@@ -21,12 +27,13 @@
                     </option>
                 @endforeach
             </select>
+            @endif
         </div>
 
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
                 <label class="crm-label">Title</label>
-                <select name="salutation_name" class="select2 w-full" data-placeholder="— Pilih —">
+                <select name="salutation_name" class="{{ ($isPicDialog ?? false) ? 'crm-field' : 'select2 w-full' }}" data-placeholder="— Pilih —">
                     <option value="">— Pilih —</option>
                     @foreach (\App\Models\Espo\Contact::TITLES as $title)
                         <option value="{{ $title }}" @selected(old('salutation_name', $contact->salutation_name ?? '') === $title)>{{ $title }}</option>
@@ -62,7 +69,11 @@
 
         <div class="flex flex-wrap gap-2 border-t border-slate-100 pt-5">
             <x-btn type="submit" icon="bi-save">Save Contact</x-btn>
-            <x-btn href="{{ $cancelUrl }}" variant="secondary">Cancel</x-btn>
+            @if ($isPicDialog ?? false)
+                <x-btn variant="secondary" data-cancel>Batal</x-btn>
+            @else
+                <x-btn href="{{ $cancelUrl }}" variant="secondary">Cancel</x-btn>
+            @endif
         </div>
     </div>
 </form>

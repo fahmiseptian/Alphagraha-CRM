@@ -21,9 +21,17 @@
 
     <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <div class="sm:col-span-2">
-            <label class="crm-label">Customer Name <span class="text-red-500">*</span></label>
-            <input type="text" name="name" value="{{ old('name', $account->name) }}" required
-                   class="crm-field">
+            <label class="crm-label" for="customer-name">Customer Name <span class="text-red-500">*</span></label>
+            @if ($account->exists)
+                <input id="customer-name" type="text" name="name" value="{{ old('name', $account->name) }}" required class="crm-field">
+            @else
+                <select id="customer-name" name="name" required class="w-full">
+                    <option value=""></option>
+                    @if (filled(old('name')) && ! $errors->has('name'))
+                        <option selected value="{{ old('name') }}">{{ old('name') }}</option>
+                    @endif
+                </select>
+            @endif
         </div>
         <div>
             <label class="crm-label">Type</label>

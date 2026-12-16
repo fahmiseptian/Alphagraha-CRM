@@ -1,5 +1,6 @@
 @php
     $accept = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.zip';
+    $proofRequired = $activity->completionEvidenceIsRequired();
     $canManageMedia = ! auth()->user()->isFinance()
         && (auth()->user()->isAdmin() || $activity->assigned_to === auth()->id() || $activity->created_by === auth()->id());
 @endphp
@@ -17,7 +18,7 @@
                 <div class="mb-3 flex items-center justify-between">
                     <h4 class="text-sm font-medium text-slate-700">
                         <i class="bi {{ $collection === 'invitation' ? 'bi-envelope-paper' : 'bi-camera' }} mr-1 text-slate-400"></i>
-                        {{ $label }}
+                        {{ $label }} @if ($collection === 'proof' && $proofRequired)<span class="text-red-500">*</span>@endif
                     </h4>
                     @if ($canManageMedia)
                         <form method="POST" action="{{ route('activities.media.store', $activity) }}" enctype="multipart/form-data" class="flex items-center gap-2">
@@ -61,7 +62,11 @@
                     </ul>
                 @else
                     <p class="rounded-lg border border-dashed border-slate-200 py-6 text-center text-sm text-slate-400">
-                        Belum ada {{ strtolower($label) }}. Klik <i class="bi bi-plus-lg"></i> untuk mengunggah.
+                        @if ($collection === 'proof' && $proofRequired)
+                            Bukti kegiatan wajib diunggah karena waktu activity sudah selesai.
+                        @else
+                            Belum ada {{ strtolower($label) }}. Klik <i class="bi bi-plus-lg"></i> untuk mengunggah.
+                        @endif
                     </p>
                 @endif
             </div>

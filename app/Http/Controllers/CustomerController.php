@@ -268,6 +268,36 @@ class CustomerController extends Controller
         return view('customers.create', $this->formData($account) + compact('account'));
     }
 
+    private const NAME_MATCH = 'LOWER(TRIM(account.name)) = LOWER(?)';
+
+    public function nameOptions(Request $request)
+    {
+        abort_unless($request->user()?->canViewCustomers(), 403);
+
+        $name = $request->validate(['q' => ['required', 'string', 'max:255']])['q'];
+        $pattern = strtr($name, ['!' => '!!', '%' => '!%', '_' => '!_']);
+        $matches = Account::query()
+            ->select('account.name')
+            ->selectRaw(self::NAME_MATCH.' as exact_match', [$name])
+            ->whereRaw("LOWER(account.name) LIKE LOWER(?) ESCAPE '!'", ['%'.$pattern.'%'])
+            ->orderByDesc('exact_match')
+            ->orderBy('account.name')
+            ->limit(10)
+            ->get();
+
+        $results = $matches->unique('name')->map(fn ($match) => [
+            'id' => $match->name,
+            'text' => $match->name,
+            'disabled' => true,
+        ])->values();
+
+        if (! $matches->first()?->exact_match) {
+            $results->prepend(['id' => $name, 'text' => $name, 'isNew' => true]);
+        }
+
+        return response()->json(['results' => $results]);
+    }
+
     public function store(Request $request)
     {
         if (! auth()->user()?->canViewCustomers()) {
@@ -419,6 +449,14 @@ class CustomerController extends Controller
             'description' => ['nullable', 'string'],
             'assigned_user_id' => ['nullable', 'string', Rule::exists('user', 'id')->where('deleted', 0)],
         ];
+
+        if ($account === null) {
+            $rules['name'][] = function ($attribute, $value, $fail) {
+                if (is_string($value) && Account::query()->whereRaw(self::NAME_MATCH, [$value])->exists()) {
+                    $fail('Already owned — nama customer sudah terdaftar.');
+                }
+            };
+        }
 
         if ($account === null || auth()->user()?->canEditCustomerTop()) {
             $rules['crm_top'] = ['required', Rule::in(CustomerTop::OPTIONS)];

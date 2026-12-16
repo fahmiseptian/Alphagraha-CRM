@@ -21,7 +21,7 @@ class Activity extends Model implements HasMedia
     protected $table = 'crm_activities';
 
     protected $fillable = [
-        'type', 'subject', 'description', 'account_id', 'contact_id', 'location', 'lead_id', 'quotation_id',
+        'type', 'subject', 'description', 'result', 'account_id', 'contact_id', 'location', 'lead_id', 'quotation_id',
         'brand_id', 'vendor_id', 'vendor_pic_id',
         'status', 'priority', 'due_at', 'starts_at', 'ends_at', 'reminder_at', 'completed_at',
         'assigned_to', 'created_by',
@@ -48,6 +48,8 @@ class Activity extends Model implements HasMedia
     ];
 
     public const TYPE_EVENT_TRAINING = 'event_training';
+
+    public const COMPLETION_EVIDENCE_OPTIONAL_TYPES = ['call', 'email', 'task', 'note'];
 
     public const APPROVAL_PENDING = 'pending';
 
@@ -128,6 +130,31 @@ class Activity extends Model implements HasMedia
         return $this->due_at
             && $this->due_at->isPast()
             && ! in_array($this->status, ['completed', 'cancelled']);
+    }
+
+    public function completionEvidenceSubmitted(): bool
+    {
+        return filled($this->result)
+            && $this->media()->where('collection_name', 'proof')->exists();
+    }
+
+    public function completeIfEvidenceSubmitted(): bool
+    {
+        if ($this->status === 'cancelled' || ! $this->completionEvidenceSubmitted()) {
+            return false;
+        }
+
+        $this->status = 'completed';
+        $this->completed_at ??= now();
+
+        return true;
+    }
+
+    public function completionEvidenceIsRequired(): bool
+    {
+        return $this->ends_at !== null
+            && $this->ends_at->lte(now())
+            && ! in_array($this->type, self::COMPLETION_EVIDENCE_OPTIONAL_TYPES, true);
     }
 
     public function typeLabel(): string
