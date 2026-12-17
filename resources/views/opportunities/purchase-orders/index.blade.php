@@ -1,13 +1,53 @@
 @extends('layouts.app')
 @section('title', 'Purchase Orders — ' . $opportunity->name)
 
+@push('styles')
+<style>
+    .po-detail { container: purchase-orders / inline-size; }
+    .po-detail .po-row { padding: 1rem; gap: .75rem; overflow-wrap: anywhere; }
+    .po-detail .po-facts { align-items: center; row-gap: .4rem; }
+    .po-detail .po-facts + p { margin-top: .4rem; color: #64748b; }
+    .po-detail .po-value {
+        margin-left: auto;
+        color: #0f172a;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+    .po-detail .po-value small { color: #64748b; font-weight: 400; }
+    .po-detail .po-row > div:last-child { border-left: 1px solid #e2e8f0; padding-left: .5rem; }
+    .po-detail .po-approval {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+        gap: 1rem;
+        margin-top: .75rem;
+        padding: .75rem;
+        background: #f8fafc;
+        border-color: #e2e8f0;
+    }
+    .po-approval form { min-width: 0; flex-wrap: wrap; }
+    .po-approval form > div, .po-approval form > input { min-width: 0; flex: 1 1 9rem; }
+    .po-approval button { min-height: 2.5rem; justify-content: center; }
+    @container purchase-orders (max-width: 680px) {
+        .po-detail .po-row { flex-wrap: wrap; padding: .75rem; gap: .5rem; }
+        .po-detail .po-row > div:last-child {
+            width: 100%;
+            justify-content: flex-end;
+            border: 0;
+            border-top: 1px solid #f1f5f9;
+            padding: .5rem 0 0;
+        }
+        .po-detail .po-value { margin-left: 0; flex-basis: 100%; }
+        .po-approval button { flex-grow: 1; }
+    }
+</style>
+@endpush
+
 @section('content')
     @php
         $poCount = $opportunity->purchaseOrders->count();
         $currency = $opportunity->amount_currency ?: 'IDR';
         $customerName = $opportunity->account?->name;
         $salesName = $opportunity->assignedUser?->display_name;
-        $description = collect([$opportunity->name, $customerName, $salesName ? 'Sales: ' . $salesName : null])->filter()->implode(' · ');
         $totalTransaksi = 0.0;
         $totalDiskonTambahan = 0.0;
         foreach ($opportunity->salesOrders as $so) {
@@ -20,11 +60,6 @@
         }
 
         if ($poCount > 0) {
-            $description .= ' · ' . $poCount . ' PO · ' . money($totalTransaksi, $currency) . ' Sales Order';
-            if ($totalDiskonTambahan > 0) {
-                $description .= ' · Diskon tambahan ' . money($totalDiskonTambahan, $currency);
-            }
-
             $statusPayment = $opportunity->salesOrders
                 ->map(function ($so) {
                     $payment = $so->payment;
@@ -41,14 +76,11 @@
                     }
 
                     return $so->number . ' - ' . $paymentLabel;
-                })
-                ->implode(', ');
-
-            $description .= "\n" . $statusPayment;
+                });
         }
     @endphp
 
-    <x-page-header title="Purchase Orders" :description="$description">
+    <x-page-header title="Purchase Orders" class="flex-wrap">
         <x-slot:actions>
             @if (auth()->user()?->canViewPurchaseOrderLogs())
                 <x-btn href="{{ route('purchase-order-logs.index') }}" variant="secondary" icon="bi-journal-check">Log
@@ -103,11 +135,49 @@
         </x-slot:actions>
     </x-page-header>
 
+    <section class="mb-5 rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Ringkasan transaksi">
+        <div class="flex flex-wrap items-center gap-x-8 gap-y-4 p-5">
+            <div class="min-w-0 flex-auto [overflow-wrap:anywhere]">
+                <h3 class="font-semibold text-slate-900">{{ $opportunity->name }}</h3>
+                <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                    @if ($customerName)<span><i class="bi bi-building mr-1"></i> {{ $customerName }}</span>@endif
+                    @if ($salesName)<span><i class="bi bi-person mr-1"></i> Sales: {{ $salesName }}</span>@endif
+                </div>
+            </div>
+            @if ($poCount)
+                <div>
+                    <p class="text-xs text-slate-500">Jumlah PO</p>
+                    <p class="font-semibold text-slate-900">{{ $poCount }}</p>
+                </div>
+                @if ($totalDiskonTambahan > 0)
+                    <div>
+                        <p class="text-xs text-slate-500">Diskon tambahan</p>
+                        <p class="font-semibold tabular-nums">{{ money($totalDiskonTambahan, $currency) }}</p>
+                    </div>
+                @endif
+                <div>
+                    <p class="text-xs text-slate-500">Total Sales Order</p>
+                    <p class="text-lg font-semibold tabular-nums text-brand-700">{{ money($totalTransaksi, $currency) }}</p>
+                </div>
+            @endif
+        </div>
+        @if ($poCount && $statusPayment->isNotEmpty())
+            <div class="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3 text-xs text-slate-600">
+                <span class="mr-1 font-medium">Pembayaran</span>
+                @foreach ($statusPayment as $payment)
+                    <span class="rounded-md bg-slate-100 px-2 py-1">{{ $payment }}</span>
+                @endforeach
+            </div>
+        @endif
+    </section>
+
     @if (session('success'))
         <div class="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
             {{ session('success') }}
         </div>
     @endif
 
-    @include('opportunities._purchase_orders', ['poStandalone' => true])
+    <div class="po-detail">
+        @include('opportunities._purchase_orders', ['poStandalone' => true])
+    </div>
 @endsection

@@ -296,6 +296,9 @@
             continue;
         }
         $summary = $poReportService->build($opportunity, $soModel)['summary'] ?? [];
+        if ($poStandalone ?? false) {
+            $soNode['product_margins'] = $poReportService->productMargins($soModel, $poList);
+        }
         $soNode['margin'] = isset($summary['total_profit']) ? (float) $summary['total_profit'] : null;
         $soNode['margin_percent'] = isset($summary['margin_percent']) ? (float) $summary['margin_percent'] : null;
         $shipExcl = $poReportService->salesOrderModalShippingExclude($opportunity, $soModel);
@@ -1324,13 +1327,14 @@
             items = [];
             syncSalesOrderSelects();
          ">
-        <div class="flex items-center justify-between gap-3 px-5 pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
             @unless ($poStandalone ?? false)
                 <h3 class="text-sm font-semibold text-slate-800">Purchase Orders</h3>
             @else
-                <p class="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                    Hierarki: Sales Order → PO → Item → Vendor
-                </p>
+                <div>
+                    <h3 class="text-base font-semibold text-slate-900">Rincian per Sales Order</h3>
+                    <p class="text-xs text-slate-500">Sales Order → PO → Item → Vendor</p>
+                </div>
             @endunless
             <div class="flex items-center gap-1">
                 @if ($canManagePo)
@@ -1340,6 +1344,7 @@
                     <i class="bi bi-boxes"></i>
                 </a>
                 @endif
+                @unless ($poStandalone ?? false)
                 <div class="relative" x-data="{ reportOpen: false }" @click.outside="reportOpen = false">
                     <button type="button" @click="reportOpen = !reportOpen"
                             class="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-brand-600"
@@ -1380,9 +1385,10 @@
                         @endforeach
                     </div>
                 </div>
+                @endunless
                 @if ($canManagePo)
-                    <button type="button"
-                            @click="startCreate()"
+                <button type="button"
+                        @click="startCreate()"
                             class="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-600 hover:bg-brand-100"
                             title="Rencana pembelian per Sales Order — item dari SO, PO digroup per vendor">
                         <i class="bi bi-plus-lg"></i>
@@ -2763,8 +2769,10 @@
                         $soGroupKey = 'so-'.md5((string) $soKey);
                         $soPoCount = (int) $soNode['po_count'];
                     @endphp
-                    <div class="overflow-hidden rounded-xl border border-slate-200/80 {{ ! empty($soNode['needs_sales_order']) ? 'border-amber-200' : '' }}">
+                    <div class="overflow-hidden rounded-xl border border-slate-200/80 {{ ! empty($soNode['needs_sales_order']) ? 'border-amber-200' : '' }}"
+                         @if ($poStandalone ?? false) x-data="{ openProduct: @js($soGroupKey) }" @endif>
                         <button type="button"
+                                :aria-expanded="openProduct === @js($soGroupKey)"
                                 @click="openProduct = openProduct === @js($soGroupKey) ? null : @js($soGroupKey)"
                                 class="flex w-full items-start gap-2 {{ ! empty($soNode['needs_sales_order']) ? 'bg-amber-50/80' : 'bg-slate-50/80' }} px-4 py-3 text-left hover:bg-slate-50">
                             <span class="mt-0.5 shrink-0 rounded p-0.5 text-slate-400">
@@ -2819,14 +2827,16 @@
                                 @endphp
                                 <div class="overflow-hidden rounded-lg border border-slate-200"
                                      x-show="!(mode === 'edit' && Number(editId) === {{ (int) $po->id }})">
-                                    <div class="flex items-start gap-2 px-3 py-2.5">
+                                    <div class="po-row flex items-start gap-2 px-3 py-2.5">
                                         <button type="button"
+                                                aria-label="Rincian item {{ $po->number }}"
+                                                :aria-expanded="openId === @js($poKey)"
                                                 @click="openId = openId === @js($poKey) ? null : @js($poKey)"
                                                 class="mt-0.5 shrink-0 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
                                             <i class="bi" :class="openId === @js($poKey) ? 'bi-chevron-down' : 'bi-chevron-right'"></i>
                                         </button>
                                         <div class="min-w-0 flex-1">
-                                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                            <div class="po-facts flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                                                 <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">PO</span>
                                                 <span class="text-sm font-semibold text-slate-800">{{ $po->number }}</span>
                                                 <span class="text-sm font-medium text-slate-700">{{ $po->displayVendorName() }}</span>
@@ -2835,10 +2845,17 @@
                                                     {{ $po->paymentTermLabel() }}
                                                 </span>
                                                 <x-badge :color="$po->approvalBadgeColor()">{{ $po->approvalLabel() }}</x-badge>
-                                                <span class="text-sm text-slate-500">{{ money($poNode['modal_total'], $poCurrencyCode) }}</span>
+                                                @if ($poStandalone ?? false)
+                                                    <span class="po-value text-sm"><small>Total PO</small> {{ money($po->totalInclude(), $poCurrencyCode) }}</span>
+                                                @else
+                                                    <span class="text-sm text-slate-500">{{ money($poNode['modal_total'], $poCurrencyCode) }}</span>
+                                                @endif
                                                 <span class="text-xs text-slate-400">{{ $poItems->count() }} item</span>
                                             </div>
                                             <p class="mt-0.5 text-xs text-slate-400">
+                                                @if ($poStandalone ?? false)
+                                                    Modal {{ money($poNode['modal_total'], $poCurrencyCode) }} &middot;
+                                                @endif
                                                 {{ optional($po->creator)->display_name ?: '—' }}
                                                 &middot;
                                                 {{ $po->created_at?->translatedFormat('d M Y H:i') }}
@@ -2852,13 +2869,12 @@
                                                 @endif
                                             </p>
                                             @if ($canApprovePo && $po->isApprovalPending())
-                                                <div class="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2">
+                                                <div class="po-approval mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2">
                                                     <form method="POST" action="{{ route('opportunities.purchase-orders.approve', [$opportunity, $po]) }}"
                                                           class="flex min-w-0 flex-1 flex-wrap items-end gap-2">
                                                         @csrf
                                                         <div class="min-w-[10rem] flex-1">
-                                                            <label class="crm-label text-[10px] text-amber-800">Catatan approve (opsional)</label>
-                                                            <input type="text" name="note" class="crm-field text-sm" placeholder="Catatan…">
+                                                            <input type="text" name="note" class="crm-field text-sm" aria-label="Catatan approve (opsional)" placeholder="Catatan approve (opsional)">
                                                         </div>
                                                         <button type="submit"
                                                                 class="inline-flex items-center gap-1 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700">
@@ -2869,10 +2885,10 @@
                                                           class="flex items-end gap-2"
                                                           onsubmit="return confirm(@js('Tolak Purchase Order '.$po->number.'?'))">
                                                         @csrf
-                                                        <input type="text" name="note" class="crm-field w-36 text-sm" placeholder="Alasan…">
+                                                        <input type="text" name="note" class="crm-field w-36 text-sm" aria-label="Alasan penolakan" placeholder="Alasan penolakan…">
                                                         <button type="submit"
                                                                 class="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">
-                                                            <i class="bi bi-x-lg"></i> Tolak
+                                                            <i class="bi bi-x-lg"></i> {{ ($poStandalone ?? false) ? 'Reject' : 'Tolak' }}
                                                         </button>
                                                     </form>
                                                 </div>
@@ -2941,6 +2957,7 @@
                                                 $itemModal = $selectedQuote
                                                     ? (float) $selectedQuote->unit_price
                                                     : (float) $item->unit_price;
+                                                $pricing = $soNode['product_margins'][$item->id] ?? null;
                                             @endphp
                                             <div class="overflow-hidden rounded-lg border border-slate-200 bg-white">
                                                 <div class="border-b border-slate-100 px-3 py-2.5">
@@ -2956,11 +2973,42 @@
                                                     @endif
                                                     <p class="mt-0.5 text-xs text-slate-400">
                                                         Qty {{ rtrim(rtrim(number_format((float) $item->quantity, 2, ',', '.'), '0'), ',') }}
-                                                        · Modal {{ money($itemModal, $poCurrencyCode) }}
+                                                        @unless ($pricing)
+                                                            · Modal {{ money($itemModal, $poCurrencyCode) }}
+                                                        @endunless
                                                         @if ($item->opportunity_product_name)
                                                             · Produk: {{ $item->opportunity_product_name }}
                                                         @endif
                                                     </p>
+                                                    @if ($pricing)
+                                                        <dl class="mt-3 grid grid-cols-1 gap-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 sm:grid-cols-3">
+                                                            <div>
+                                                                <dt>Harga jual SO / unit</dt>
+                                                                <dd class="my-1 text-sm font-semibold text-slate-900">{{ $pricing['price'] !== null ? money($pricing['price'], $poCurrencyCode) : '—' }}</dd>
+                                                                <dd>{{ $pricing['amount'] !== null ? 'Total SO produk: '.money($pricing['amount'], $poCurrencyCode) : 'Harga SO tidak tersedia' }}</dd>
+                                                            </div>
+                                                            <div>
+                                                                <dt>Modal item / unit</dt>
+                                                                <dd class="my-1 text-sm font-semibold text-slate-900">{{ money($itemModal, $poCurrencyCode) }}</dd>
+                                                                <dd>Total modal produk: {{ money($pricing['cost'], $poCurrencyCode) }}</dd>
+                                                            </div>
+                                                            <div>
+                                                                <dt>Margin kotor produk</dt>
+                                                                <dd @class(['my-1 text-sm font-semibold', 'text-green-700' => $pricing['margin'] > 0, 'text-red-600' => $pricing['margin'] < 0])>
+                                                                    {{ $pricing['margin'] !== null ? money_signed($pricing['margin'], $poCurrencyCode) : '—' }}
+                                                                    @if ($pricing['percent'] !== null)
+                                                                        ({{ number_format($pricing['percent'], 2, ',', '.') }}%)
+                                                                    @endif
+                                                                </dd>
+                                                                <dd>Sebelum pajak, diskon SO dan ongkir</dd>
+                                                            </div>
+                                                        </dl>
+                                                        @if ($pricing['shared'])
+                                                            <p class="mt-2 text-xs font-medium text-amber-800">
+                                                                <i class="bi bi-info-circle"></i> Margin masih terpengaruh PO lainnya. Total modal mencakup semua PO untuk produk ini pada SO yang sama.
+                                                            </p>
+                                                        @endif
+                                                    @endif
                                                 </div>
                                                 <div class="overflow-x-auto">
                                                     <table class="w-full min-w-[640px] text-left text-sm">
@@ -3024,7 +3072,15 @@
                 @endforeach
             </div>
 
-            {{-- Daftar flat: digroup per Sales Order --}}
+            @if ($poStandalone ?? false)
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-4">
+                    <span class="text-xs text-slate-500">{{ $poList->count() }} PO · {{ count($poTreeBySalesOrder) }} Sales Order</span>
+                    <span class="font-semibold tabular-nums text-slate-900">
+                        Total PO {{ money((float) $poList->sum(fn ($po) => $po->totalInclude()), $poCurrency) }}
+                    </span>
+                </div>
+            @else
+            {{-- The embedded Opportunity view also has a flat list. --}}
             <div class="mt-4 border-t border-slate-100 px-5 pb-5 pt-4">
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <p class="text-[11px] font-medium uppercase tracking-wider text-slate-400">
@@ -3074,10 +3130,10 @@
                                         $poFlatCurrency = $po->currency ?: $poCurrency;
                                         $poFlatItemCount = $po->items->count();
                                     @endphp
-                                    <div class="flex items-start gap-2 px-4 py-3 hover:bg-slate-50/60"
+                                    <div class="po-row flex items-start gap-2 px-4 py-3 hover:bg-slate-50/60"
                                          x-show="!(mode === 'edit' && Number(editId) === {{ (int) $po->id }})">
                                         <div class="min-w-0 flex-1">
-                                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                            <div class="po-facts flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                                                 <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">PO</span>
                                                 <span class="text-sm font-semibold text-slate-800">{{ $po->number }}</span>
                                                 <span class="text-sm font-medium text-slate-700">{{ $po->displayVendorName() }}</span>
@@ -3121,7 +3177,7 @@
                                                           class="flex items-end gap-2"
                                                           onsubmit="return confirm(@js('Tolak Purchase Order '.$po->number.'?'))">
                                                         @csrf
-                                                        <input type="text" name="note" class="crm-field w-36 text-sm" placeholder="Alasan…">
+                                                        <input type="text" name="note" class="crm-field w-36 text-sm" aria-label="Alasan penolakan" placeholder="Alasan penolakan…">
                                                         <button type="submit"
                                                                 class="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">
                                                             <i class="bi bi-x-lg"></i> Tolak
@@ -3187,6 +3243,8 @@
                     @endforeach
                 </div>
             </div>
+
+            @endif
 
             @foreach ($poList as $po)
                 <div x-show="previewPoId === {{ (int) $po->id }}"

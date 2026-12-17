@@ -15,6 +15,59 @@ use Illuminate\Support\Collection;
  */
 class PurchaseOrderReportService
 {
+    /** Gross product margins before tax, shipping and order-level adjustments, keyed by PO item ID. */
+    public function productMargins(OpportunitySalesOrder $salesOrder, Collection $purchaseOrders): array
+    {
+        $lines = $salesOrder->items ?: data_get($salesOrder->agc_payload, 'items', []);
+        $sales = [];
+        foreach ($lines as $line) {
+            $key = mb_strtolower(trim((string) ($line['name'] ?? '')));
+            $qty = (float) ($line['qty'] ?? $line['quantity'] ?? 1);
+            if ($key === '' || $qty <= 0) {
+                continue;
+            }
+            $price = $line['price'] ?? $line['sell_exclude'] ?? $line['price_display'] ?? null;
+            $sales[$key] ??= ['amount' => 0, 'qty' => 0];
+            $sales[$key]['qty'] += $qty;
+            $sales[$key]['amount'] = is_numeric($price) && $sales[$key]['amount'] !== null
+                ? $sales[$key]['amount'] + $qty * $price
+                : null;
+        }
+
+        $groups = [];
+        foreach ($purchaseOrders->where('sales_order_id', $salesOrder->id) as $po) {
+            foreach ($po->items as $item) {
+                $name = trim((string) $item->opportunity_product_name) ?: trim((string) $item->product_name);
+                if ($name === '') {
+                    continue;
+                }
+                $key = mb_strtolower($name);
+                $unit = $item->selectedVendorQuote()?->unit_price ?? $item->unit_price;
+                $groups[$key]['cost'] = ($groups[$key]['cost'] ?? 0) + round($item->quantity * $unit, 2);
+                $groups[$key]['orders'][$po->id] = true;
+                $groups[$key]['items'][] = $item->id;
+            }
+        }
+
+        $result = [];
+        foreach ($groups as $key => $group) {
+            $amount = $sales[$key]['amount'] ?? null;
+            $margin = $amount !== null ? round($amount - $group['cost'], 2) : null;
+            foreach ($group['items'] as $id) {
+                $result[$id] = [
+                    'price' => $amount !== null ? $amount / $sales[$key]['qty'] : null,
+                    'amount' => $amount,
+                    'cost' => $group['cost'],
+                    'margin' => $margin,
+                    'percent' => $amount > 0 ? $margin / $amount * 100 : null,
+                    'shared' => count($group['orders']) > 1,
+                ];
+            }
+        }
+
+        return $result;
+    }
+
     /**
      * @return array<string, mixed>
      */
