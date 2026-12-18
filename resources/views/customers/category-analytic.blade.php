@@ -61,6 +61,7 @@
         $selectedSales = $salesUsers->firstWhere('id', $salesId);
         $periodLabel = $quarter === 'all' ? 'Q1–Q4' : 'Q'.$quarter;
         $maxTopDeals = max(1, (int) $topCustomers->max('deal_count'));
+        $metrics = ['open_count' => 'Opportunity', 'won_count' => 'Close Won', 'lost_count' => 'Close Lost', 'activity_count' => 'Activity'];
         $categoryCounts = $allCategories->keyBy('category_name');
         $chartColors = ['#2563eb', '#06b6d4', '#8b5cf6', '#f59e0b', '#10b981', '#f43f5e', '#64748b', '#84cc16'];
         $pieStops = [];
@@ -123,7 +124,7 @@
 
     <section class="mb-5">
         <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
-            <div><h2 class="text-lg font-bold text-slate-900">Customer per kategori teratas</h2><p class="mt-1 text-sm text-slate-500">Lima kategori dengan customer terbanyak. Hitungan Opportunity, SO, dan Activity mengikuti periode terpilih.</p></div>
+            <div><h2 class="text-lg font-bold text-slate-900">Customer per kategori teratas</h2><p class="mt-1 text-sm text-slate-500">Opportunity mencakup Prospecting hingga Negotiation. Opportunity, Close Won, dan Close Lost mengikuti tanggal penutupan, sedangkan Activity mengikuti tanggal dibuat.</p></div>
             <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{{ $allCategories->count() }} kategori</span>
         </div>
 
@@ -134,12 +135,28 @@
                 @foreach ($topCategories as $index => $category)
                     <x-card :padding="false" class="overflow-hidden">
                         <div class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
-                            <div class="flex min-w-0 items-center gap-3"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg {{ $index === 0 ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700' }} text-sm font-bold">{{ $index + 1 }}</span><div class="min-w-0"><h3 class="truncate text-sm font-bold text-slate-900" title="{{ $category->category_name }}">{{ $category->category_name }}</h3><p class="text-xs text-slate-500">{{ number_format($category->customer_count) }} customer · {{ number_format($category->deal_count) }} Opportunity</p></div></div>
+                            <div class="flex min-w-0 items-center gap-3"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg {{ $index === 0 ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700' }} text-sm font-bold">{{ $index + 1 }}</span><div class="min-w-0"><h3 class="truncate text-sm font-bold text-slate-900" title="{{ $category->category_name }}">{{ $category->category_name }}</h3>
+                                <p class="flex flex-wrap gap-x-2 text-xs text-slate-500">
+                                    <span>{{ number_format($category->customer_count) }} customer</span>
+                                    @foreach ($metrics as $field => $label)
+                                        <span>{{ number_format($category->$field) }} {{ $label }}</span>
+                                    @endforeach
+                                </p>
+                            </div></div>
                             <div class="shrink-0 text-right"><div class="text-[10px] text-slate-400">Menampilkan {{ number_format(min(10, $category->customer_count)) }} dari {{ number_format($category->customer_count) }}</div><a href="{{ route('customers.category-analytic', ['sales_id' => $salesId, 'year' => $year, 'quarter' => $quarter, 'category' => $category->category_name]) }}" class="text-xs font-semibold text-brand-700 hover:underline">Lihat semua</a></div>
                         </div>
-                        <div class="overflow-x-auto"><table class="min-w-full text-sm"><thead class="bg-white text-left text-[10px] uppercase tracking-wide text-slate-400"><tr><th class="px-3 py-2">No</th><th class="px-3 py-2">Nama</th><th class="px-3 py-2 text-right">Opportunity</th><th class="px-3 py-2 text-right">SO</th><th class="px-3 py-2 text-right">Activity</th></tr></thead><tbody class="divide-y divide-slate-100">
+                        <div class="overflow-x-auto"><table class="min-w-full text-sm"><thead class="bg-white text-left text-[10px] uppercase tracking-wide text-slate-400">
+                            <tr><th class="px-3 py-2">No</th><th class="min-w-[9rem] px-3 py-2">Nama</th>
+                                @foreach ($metrics as $label)
+                                    <th class="whitespace-nowrap px-2 py-2 text-right">{{ $label }}</th>
+                                @endforeach
+                            </tr></thead><tbody class="divide-y divide-slate-100">
                             @foreach ($category->customers as $customerIndex => $customer)
-                                <tr class="hover:bg-slate-50"><td class="px-3 py-2.5 text-slate-400">{{ $customerIndex + 1 }}</td><td class="max-w-0 px-3 py-2.5"><a href="{{ route('customers.show', $customer->id) }}" class="block truncate font-medium text-slate-700 hover:text-brand-700 hover:underline" title="{{ $customer->name }}">{{ $customer->name }}</a></td><td class="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-700">{{ number_format($customer->deal_count) }}</td><td class="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-700">{{ number_format($customer->sales_order_count) }}</td><td class="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-700">{{ number_format($customer->activity_count) }}</td></tr>
+                                <tr class="hover:bg-slate-50"><td class="px-3 py-2.5 text-slate-400">{{ $customerIndex + 1 }}</td><td class="max-w-0 px-3 py-2.5"><a href="{{ route('customers.show', $customer->id) }}" class="block truncate font-medium text-slate-700 hover:text-brand-700 hover:underline" title="{{ $customer->name }}">{{ $customer->name }}</a></td>
+                                    @foreach ($metrics as $field => $label)
+                                        <td class="px-2 py-2.5 text-right font-semibold tabular-nums text-slate-700">{{ number_format($customer->$field) }}</td>
+                                    @endforeach
+                                </tr>
                             @endforeach
                         </tbody></table></div>
                     </x-card>
@@ -174,18 +191,31 @@
         @if ($selectedCategory !== '')
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-4 py-3">
                 <div class="text-sm text-slate-600">Kategori: <strong class="text-slate-900">{{ $selectedCategory }}</strong></div>
-                <div class="text-sm font-semibold text-slate-700">{{ number_format($selectedCustomers->count()) }} customer · {{ number_format($selectedCustomers->sum('deal_count')) }} Opportunity</div>
+                <div class="flex flex-wrap gap-x-3 text-sm font-semibold text-slate-700">
+                    <span>{{ number_format($selectedCustomers->count()) }} customer</span>
+                    @foreach ($metrics as $field => $label)
+                        <span>{{ number_format($selectedCustomers->sum($field)) }} {{ $label }}</span>
+                    @endforeach
+                </div>
             </div>
             <div class="overflow-x-auto rounded-lg border border-slate-200">
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
                     <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                        <tr><th class="px-4 py-3">No</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kategori</th><th class="px-4 py-3 text-right">Opportunity</th><th class="px-4 py-3 text-right">SO</th><th class="px-4 py-3 text-right">Activity</th></tr>
+                        <tr><th class="px-4 py-3">No</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Kategori</th>
+                            @foreach ($metrics as $label)
+                                <th class="whitespace-nowrap px-4 py-3 text-right">{{ $label }}</th>
+                            @endforeach
+                        </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 bg-white">
                         @forelse ($selectedCustomers as $index => $customer)
-                            <tr class="hover:bg-slate-50"><td class="px-4 py-3 text-slate-400">{{ $index + 1 }}</td><td class="px-4 py-3 font-medium text-slate-800"><a href="{{ route('customers.show', $customer->id) }}" class="hover:text-brand-700 hover:underline">{{ $customer->name }}</a></td><td class="px-4 py-3 text-slate-600">{{ $customer->industry ?: 'Tidak dikategorikan' }}</td><td class="px-4 py-3 text-right font-semibold tabular-nums text-slate-800">{{ number_format($customer->deal_count) }}</td><td class="px-4 py-3 text-right font-semibold tabular-nums text-slate-800">{{ number_format($customer->sales_order_count) }}</td><td class="px-4 py-3 text-right font-semibold tabular-nums text-slate-800">{{ number_format($customer->activity_count) }}</td></tr>
+                            <tr class="hover:bg-slate-50"><td class="px-4 py-3 text-slate-400">{{ $index + 1 }}</td><td class="px-4 py-3 font-medium text-slate-800"><a href="{{ route('customers.show', $customer->id) }}" class="hover:text-brand-700 hover:underline">{{ $customer->name }}</a></td><td class="px-4 py-3 text-slate-600">{{ $customer->industry ?: 'Tidak dikategorikan' }}</td>
+                                @foreach ($metrics as $field => $label)
+                                    <td class="px-4 py-3 text-right font-semibold tabular-nums text-slate-800">{{ number_format($customer->$field) }}</td>
+                                @endforeach
+                            </tr>
                         @empty
-                            <tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Tidak ada customer pada kategori ini.</td></tr>
+                            <tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">Tidak ada customer pada kategori ini.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

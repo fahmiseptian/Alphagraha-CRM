@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ScopesToUser;
 use App\Models\Espo\Account;
 use App\Models\Espo\EspoUser;
+use App\Models\Espo\Opportunity;
 use App\Models\Industry;
 use App\Models\WilayahDistrict;
 use App\Models\WilayahProvince;
@@ -408,20 +409,23 @@ class CustomerController extends Controller
         $provinces = WilayahProvince::query()->orderBy('name')->get(['code', 'name']);
 
         $opportunities = $account->opportunities()
+            ->select(['id', 'name', 'stage', 'amount', 'amount_currency', 'close_date', 'assigned_user_id'])
             ->with('assignedUser')
             ->orderByDesc('created_at')
-            ->limit(20)
             ->get();
 
-        $quotations = $account->quotations()->latest()->get();
+        $opportunityTabs = [
+            'Opportunity' => $opportunities->whereIn('stage', Opportunity::OPEN_STAGES),
+            'Close Won' => $opportunities->where('stage', Opportunity::WON_STAGE),
+            'Close Lost' => $opportunities->where('stage', Opportunity::LOST_STAGE),
+        ];
 
         $activities = $account->activities()
             ->with('assignee')
             ->orderByRaw('COALESCE(due_at, created_at) DESC')
-            ->limit(30)
-            ->get();
+            ->paginate(30, ['*'], 'activity_page');
 
-        return view('customers.show', compact('account', 'contacts', 'addresses', 'documents', 'provinces', 'opportunities', 'quotations', 'activities'));
+        return view('customers.show', compact('account', 'contacts', 'addresses', 'documents', 'provinces', 'opportunityTabs', 'activities'));
     }
 
     protected function validateData(Request $request, ?Account $account = null): array

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Espo\Opportunity;
 use App\Models\User;
 use App\Models\Industry;
 use Illuminate\Http\Request;
@@ -74,21 +75,16 @@ class CustomerCategoryAnalyticController extends Controller
             $periodStart = Carbon::create($year, $startMonth, 1)->startOfDay();
             $periodEnd = Carbon::create($year, $endMonth, 1)->endOfMonth();
 
+            $openStages = implode(', ', array_fill(0, count(Opportunity::OPEN_STAGES), '?'));
             $dealCounts = DB::table('opportunity')
                 ->select('account_id', DB::raw('COUNT(*) as deal_count'))
+                ->selectRaw("COUNT(CASE WHEN stage IN ($openStages) THEN 1 END) as open_count", Opportunity::OPEN_STAGES)
+                ->selectRaw('COUNT(CASE WHEN stage = ? THEN 1 END) as won_count', [Opportunity::WON_STAGE])
+                ->selectRaw('COUNT(CASE WHEN stage = ? THEN 1 END) as lost_count', [Opportunity::LOST_STAGE])
                 ->where('deleted', 0)
                 ->whereNotNull('account_id')
                 ->whereBetween('close_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
                 ->groupBy('account_id');
-
-            $salesOrderCounts = DB::table('crm_opportunity_sales_orders as sales_orders')
-                ->join('opportunity as sales_order_opportunity', 'sales_order_opportunity.id', '=', 'sales_orders.opportunity_id')
-                ->select('sales_order_opportunity.account_id', DB::raw('COUNT(*) as sales_order_count'))
-                ->whereNull('sales_orders.deleted_at')
-                ->where('sales_order_opportunity.deleted', 0)
-                ->whereNotNull('sales_order_opportunity.account_id')
-                ->whereBetween('sales_orders.created_at', [$periodStart, $periodEnd])
-                ->groupBy('sales_order_opportunity.account_id');
 
             $activityCounts = DB::table('crm_activities')
                 ->select('account_id', DB::raw('COUNT(*) as activity_count'))
@@ -98,7 +94,6 @@ class CustomerCategoryAnalyticController extends Controller
 
             $customers = DB::table('account')
                 ->leftJoinSub($dealCounts, 'period_deals', fn ($join) => $join->on('period_deals.account_id', '=', 'account.id'))
-                ->leftJoinSub($salesOrderCounts, 'period_sales_orders', fn ($join) => $join->on('period_sales_orders.account_id', '=', 'account.id'))
                 ->leftJoinSub($activityCounts, 'period_activities', fn ($join) => $join->on('period_activities.account_id', '=', 'account.id'))
                 ->where('account.deleted', 0)
                 ->when($salesId === self::UNASSIGNED_SALES, function ($query) {
@@ -111,7 +106,9 @@ class CustomerCategoryAnalyticController extends Controller
                 ->select('account.industry')
                 ->selectRaw('COUNT(*) as customer_count')
                 ->selectRaw('COALESCE(SUM(period_deals.deal_count), 0) as deal_count')
-                ->selectRaw('COALESCE(SUM(period_sales_orders.sales_order_count), 0) as sales_order_count')
+                ->selectRaw('COALESCE(SUM(period_deals.open_count), 0) as open_count')
+                ->selectRaw('COALESCE(SUM(period_deals.won_count), 0) as won_count')
+                ->selectRaw('COALESCE(SUM(period_deals.lost_count), 0) as lost_count')
                 ->selectRaw('COALESCE(SUM(period_activities.activity_count), 0) as activity_count')
                 ->groupBy('account.industry')
                 ->get();
@@ -122,7 +119,9 @@ class CustomerCategoryAnalyticController extends Controller
                     'category_name' => $categoryName,
                     'customer_count' => (int) $rows->sum('customer_count'),
                     'deal_count' => (int) $rows->sum('deal_count'),
-                    'sales_order_count' => (int) $rows->sum('sales_order_count'),
+                    'open_count' => (int) $rows->sum('open_count'),
+                    'won_count' => (int) $rows->sum('won_count'),
+                    'lost_count' => (int) $rows->sum('lost_count'),
                     'activity_count' => (int) $rows->sum('activity_count'),
                 ])
                 ->sort(function ($a, $b) {
@@ -138,13 +137,19 @@ class CustomerCategoryAnalyticController extends Controller
             $topCustomers = (clone $customers)
                 ->select('account.id', 'account.name', 'account.industry')
                 ->selectRaw('COALESCE(period_deals.deal_count, 0) as deal_count')
-                ->selectRaw('COALESCE(period_sales_orders.sales_order_count, 0) as sales_order_count')
-                ->selectRaw('COALESCE(period_activities.activity_count, 0) as activity_count')
                 ->whereNotNull('period_deals.deal_count')
                 ->orderByDesc('period_deals.deal_count')
                 ->orderBy('account.name')
                 ->limit(5)
                 ->get();
+
+            $customers->select('account.id', 'account.name', 'account.industry')
+                ->selectRaw('COALESCE(period_deals.open_count, 0) as open_count')
+                ->selectRaw('COALESCE(period_deals.won_count, 0) as won_count')
+                ->selectRaw('COALESCE(period_deals.lost_count, 0) as lost_count')
+                ->selectRaw('COALESCE(period_activities.activity_count, 0) as activity_count')
+                ->orderByDesc('open_count')
+                ->orderBy('account.name');
 
             foreach ($topCategories as $category) {
                 $categoryQuery = clone $customers;
@@ -156,15 +161,7 @@ class CustomerCategoryAnalyticController extends Controller
                     $categoryQuery->whereRaw('TRIM(account.industry) = ?', [$category->category_name]);
                 }
 
-                $category->customers = $categoryQuery
-                    ->select('account.id', 'account.name', 'account.industry')
-                    ->selectRaw('COALESCE(period_deals.deal_count, 0) as deal_count')
-                    ->selectRaw('COALESCE(period_sales_orders.sales_order_count, 0) as sales_order_count')
-                    ->selectRaw('COALESCE(period_activities.activity_count, 0) as activity_count')
-                    ->orderByRaw('COALESCE(period_deals.deal_count, 0) DESC')
-                    ->orderBy('account.name')
-                    ->limit(10)
-                    ->get();
+                $category->customers = $categoryQuery->limit(10)->get();
             }
 
             if ($selectedCategory !== '') {
@@ -177,14 +174,7 @@ class CustomerCategoryAnalyticController extends Controller
                     $selectedQuery->whereRaw('TRIM(account.industry) = ?', [$selectedCategory]);
                 }
 
-                $selectedCustomers = $selectedQuery
-                    ->select('account.id', 'account.name', 'account.industry')
-                    ->selectRaw('COALESCE(period_deals.deal_count, 0) as deal_count')
-                    ->selectRaw('COALESCE(period_sales_orders.sales_order_count, 0) as sales_order_count')
-                    ->selectRaw('COALESCE(period_activities.activity_count, 0) as activity_count')
-                    ->orderByRaw('COALESCE(period_deals.deal_count, 0) DESC')
-                    ->orderBy('account.name')
-                    ->get();
+                $selectedCustomers = $selectedQuery->get();
             }
         }
 

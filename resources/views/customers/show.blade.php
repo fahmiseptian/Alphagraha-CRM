@@ -221,16 +221,20 @@
     </div>
 
     {{-- Content tabs --}}
-    <div class="lg:col-span-2" x-data="{ tab: 'opportunities' }">
+    <div class="min-w-0 lg:col-span-2" x-data="{ tab: @js(request()->has('activity_page') ? 'activities' : 'Opportunity') }">
         <x-card :padding="false">
-            <div class="flex gap-1 border-b border-slate-100 px-4 pt-3 text-sm">
-                <button @click="tab='opportunities'" :class="tab==='opportunities' ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500'" class="border-b-2 px-3 py-2.5 font-medium">Deals ({{ $opportunities->count() }})</button>
-                <button @click="tab='quotations'" :class="tab==='quotations' ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500'" class="border-b-2 px-3 py-2.5 font-medium">Quotations ({{ $quotations->count() }})</button>
-                <button @click="tab='activities'" :class="tab==='activities' ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500'" class="border-b-2 px-3 py-2.5 font-medium">Activity History</button>
+            <div class="flex flex-wrap gap-1 border-b border-slate-100 px-4 pt-3 text-sm">
+                @foreach ($opportunityTabs as $label => $opportunities)
+                    <button type="button" @click="tab = @js($label)" :aria-pressed="tab === @js($label)"
+                            :class="tab === @js($label) ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500'"
+                            class="border-b-2 px-3 py-2.5 font-medium">{{ $label }} ({{ $opportunities->count() }})</button>
+                @endforeach
+                <button type="button" @click="tab='activities'" :aria-pressed="tab==='activities'" :class="tab==='activities' ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500'" class="border-b-2 px-3 py-2.5 font-medium">Activity History ({{ $activities->total() }})</button>
             </div>
 
             {{-- Opportunities --}}
-            <div x-show="tab==='opportunities'">
+            @foreach ($opportunityTabs as $label => $opportunities)
+            <div x-show="tab === @js($label)" x-cloak>
                 @forelse ($opportunities as $opp)
                     <a href="{{ route('opportunities.show', $opp) }}" class="flex items-center justify-between border-b border-slate-50 px-5 py-3 last:border-0 hover:bg-slate-50">
                         <div>
@@ -244,27 +248,11 @@
                         </div>
                     </a>
                 @empty
-                    <x-empty-state icon="bi-briefcase" title="No deals yet" />
+                    <x-empty-state icon="bi-briefcase" title="Belum ada data di {{ $label }}" />
                 @endforelse
             </div>
 
-            {{-- Quotations --}}
-            <div x-show="tab==='quotations'" x-cloak>
-                @forelse ($quotations as $quo)
-                    <a href="{{ route('quotations.show', $quo) }}" class="flex items-center justify-between border-b border-slate-50 px-5 py-3 last:border-0 hover:bg-slate-50">
-                        <div>
-                            <p class="text-sm font-medium text-slate-800">{{ $quo->number }}</p>
-                            <p class="text-xs text-slate-400">{{ $quo->quotation_date?->translatedFormat('d M Y') }}</p>
-                        </div>
-                        <div class="text-right">
-                            <p class="text-sm font-semibold text-slate-700">{{ money($quo->total, $quo->currency) }}</p>
-                            <x-badge :color="$quo->statusColor()">{{ $quo->statusLabel() }}</x-badge>
-                        </div>
-                    </a>
-                @empty
-                    <x-empty-state icon="bi-file-earmark-text" title="No quotations yet" />
-                @endforelse
-            </div>
+            @endforeach
 
             {{-- Activities --}}
             <div x-show="tab==='activities'" x-cloak>
@@ -289,6 +277,9 @@
                 @empty
                     <x-empty-state icon="bi-clock-history" title="No activities yet" message="Create an activity for this customer." />
                 @endforelse
+                @if ($activities->hasPages())
+                    <div class="border-t border-slate-100 p-4">{{ $activities->links() }}</div>
+                @endif
             </div>
         </x-card>
     </div>
