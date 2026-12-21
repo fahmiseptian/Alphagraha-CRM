@@ -1,6 +1,8 @@
 @php
     $isCreate = ($method ?? 'POST') === 'POST';
     $isEventTraining = old('type', $activity->type) === \App\Models\Activity::TYPE_EVENT_TRAINING;
+    $eventPartner = old('event_partner', ($activity->account_id || ! empty($presetAccount)) ? 'customer' : 'vendor');
+    $withVendor = $isEventTraining && $eventPartner === 'vendor';
     $completionIsDue = $activity->exists && $activity->completionEvidenceIsRequired();
 @endphp
 <x-card>
@@ -50,19 +52,31 @@
             @error('proof')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
         </div>
 
+        <fieldset id="activity-event-partner" @disabled(! $isEventTraining) class="{{ $isEventTraining ? '' : 'hidden' }}">
+            <legend class="crm-label">Event/Training bersama <span class="text-red-500">*</span></legend>
+            <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium text-slate-700">
+                @foreach (['vendor' => 'Vendor', 'customer' => 'Customer'] as $value => $label)
+                    <label class="inline-flex cursor-pointer items-center gap-2">
+                        <input type="radio" name="event_partner" value="{{ $value }}" required @checked($eventPartner === $value)>
+                        {{ $label }}
+                    </label>
+                @endforeach
+            </div>
+        </fieldset>
+
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div class="{{ $isEventTraining ? 'hidden' : '' }}">
-                <label class="crm-label" id="activity-account-label">{{ $isEventTraining ? '' : 'Customer' }} @unless ($isEventTraining)<span class="text-red-500">*</span>@endunless</label>
-                <select name="account_id" id="activity-account" {{ $isEventTraining ? '' : 'required' }} class="select2 w-full" data-placeholder="Pilih customer">
+            <div class="{{ $withVendor ? 'hidden' : '' }}">
+                <label class="crm-label" for="activity-account">Customer <span class="text-red-500">*</span></label>
+                <select name="account_id" id="activity-account" @required(! $withVendor) @disabled($withVendor) class="select2 w-full" data-placeholder="Pilih customer">
                     <option value="">Pilih customer dahulu</option>
                     @foreach ($accounts as $acc)
                         <option value="{{ $acc->id }}" data-assigned-sales="{{ $acc->assigned_user_id }}" @selected(old('account_id', $activity->account_id ?? ($presetAccount ?? null)) === $acc->id)>{{ $acc->name }}</option>
                     @endforeach
                 </select>
             </div>
-            <div class="{{ $isEventTraining ? 'hidden' : '' }}">
+            <div class="{{ $withVendor ? 'hidden' : '' }}">
                 <div class="mb-1 flex items-center justify-between gap-2">
-                    <label class="crm-label mb-0" id="activity-contact-label">{{ $isEventTraining ? '' : 'PIC Customer' }} @unless ($isEventTraining)<span class="text-red-500">*</span>@endunless</label>
+                    <label class="crm-label mb-0" for="activity-contact">PIC Customer <span class="text-red-500">*</span></label>
                     @if (auth()->user()?->canCreateCustomerContact())
                         <button type="button" id="activity-add-contact" aria-haspopup="dialog"
                            class="hidden whitespace-nowrap text-xs font-medium text-brand-600 hover:underline">
@@ -70,7 +84,7 @@
                         </button>
                     @endif
                 </div>
-                <select name="contact_id" id="activity-contact" {{ $isEventTraining ? '' : 'required' }} class="select2 w-full" data-placeholder="Pilih customer terlebih dahulu">
+                <select name="contact_id" id="activity-contact" @required(! $withVendor) @disabled($withVendor) class="select2 w-full" data-placeholder="Pilih customer terlebih dahulu">
                     <option value="">Pilih customer terlebih dahulu</option>
                     @foreach ($contacts as $contact)
                         <option value="{{ $contact->id }}" data-account="{{ $contact->account_id }}"
@@ -79,7 +93,7 @@
                         </option>
                     @endforeach
                 </select>
-                <p id="activity-contact-help" class="mt-1 text-xs text-slate-400 {{ $isEventTraining ? 'hidden' : '' }}">PIC mengikuti daftar Contact pada customer yang dipilih.</p>
+                <p class="mt-1 text-xs text-slate-400">PIC mengikuti daftar Contact pada customer yang dipilih.</p>
             </div>
             <div>
                 <label class="crm-label">Assigned to</label>
@@ -100,7 +114,7 @@
             </div>
         </div>
 
-        <div id="activity-event-partners" class="{{ $isEventTraining ? '' : 'hidden' }} grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <div id="activity-event-partners" class="{{ $withVendor ? '' : 'hidden' }} grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
                 <label class="crm-label">Brand <span class="text-red-500">*</span></label>
                 <select name="brand_id" id="activity-brand" class="select2 w-full" data-placeholder="Pilih brand">
@@ -230,31 +244,11 @@
 
 <script>
 (function () {
-    const select = document.getElementById('activity-type');
-    const hint = document.getElementById('event-approval-hint');
-    if (!select || !hint) return;
-
-    const sync = function () {
-        hint.classList.toggle('hidden', select.value !== 'event_training');
-    };
-
-    sync();
-    if (window.jQuery) {
-        window.jQuery(select).on('change', sync);
-    } else {
-        select.addEventListener('change', sync);
-    }
-})();
-</script>
-
-<script>
-(function () {
     const initActivityTypeSwitcher = function () {
     const type = document.getElementById('activity-type');
     const partners = document.getElementById('activity-event-partners');
-    const accountLabel = document.getElementById('activity-account-label');
-    const contactLabel = document.getElementById('activity-contact-label');
-    const contactHelp = document.getElementById('activity-contact-help');
+    const partnerChoice = document.getElementById('activity-event-partner');
+    const brand = document.getElementById('activity-brand');
     const account = document.getElementById('activity-account');
     const contact = document.getElementById('activity-contact');
     const vendor = document.getElementById('activity-vendor');
@@ -263,24 +257,24 @@
     if (!type || !partners || !account || !contact || !vendor || !vendorPic || !assigned) return;
     const accountOptions = Array.from(account.options).slice(1).map(option => option.cloneNode(true));
     const vendorPicOptions = Array.from(vendorPic.options).slice(1).map(option => option.cloneNode(true));
-    const reloadOnTypeChange = function () {
-        const url = new URL(window.location.href);
-        url.searchParams.set('type', type.value);
-        window.location.assign(url.toString());
+    const syncPartner = function () {
+        const isEvent = type.value === 'event_training';
+        const withVendor = isEvent && partnerChoice.querySelector(':checked')?.value === 'vendor';
+        document.getElementById('event-approval-hint').classList.toggle('hidden', !isEvent);
+        partnerChoice.classList.toggle('hidden', !isEvent);
+        partnerChoice.disabled = !isEvent;
+        partners.classList.toggle('hidden', !withVendor);
+        for (const field of [account, contact]) {
+            field.closest('div').classList.toggle('hidden', withVendor);
+            field.disabled = withVendor;
+            field.required = !withVendor;
+        }
+        for (const field of [brand, vendor, vendorPic]) {
+            field.disabled = !withVendor;
+            field.required = withVendor;
+        }
     };
     const sync = function (newPicId) {
-        const event = type.value === 'event_training'
-            || type.options[type.selectedIndex]?.textContent.trim() === 'Event/Training';
-        partners.classList.toggle('hidden', !event);
-        account.closest('div').classList.toggle('hidden', event);
-        contact.closest('div').classList.toggle('hidden', event);
-        account.required = !event;
-        contact.required = !event;
-        vendor.required = event;
-        vendorPic.required = event;
-        if (accountLabel) accountLabel.innerHTML = event ? '' : 'Customer <span class="text-red-500">*</span>';
-        if (contactLabel) contactLabel.innerHTML = event ? '' : 'PIC Customer <span class="text-red-500">*</span>';
-        if (contactHelp) contactHelp.classList.toggle('hidden', event);
         const vendorId = vendor.value;
         document.getElementById('activity-add-vendor-pic')?.classList.toggle('hidden', !vendorId);
         const options = vendorPicOptions.filter(o => o.dataset.vendor === vendorId);
@@ -311,18 +305,18 @@
             account.dispatchEvent(new Event('change', { bubbles: true }));
         }
     };
+    partnerChoice.addEventListener('change', syncPartner);
     if (window.jQuery) {
-        window.jQuery(type).on('change', sync);
-        window.jQuery(type).on('change', reloadOnTypeChange);
+        window.jQuery(type).on('change', syncPartner);
         window.jQuery(vendor).on('change', sync);
         window.jQuery(assigned).on('change', syncAccounts);
     } else {
-        type.addEventListener('change', sync);
-        type.addEventListener('change', reloadOnTypeChange);
+        type.addEventListener('change', syncPartner);
         vendor.addEventListener('change', sync);
         assigned.addEventListener('change', syncAccounts);
     }
     syncAccounts();
+    syncPartner();
     sync();
     };
 
@@ -343,7 +337,6 @@
         const accountId = account.value;
         const selectedContactId = typeof newContactId === 'string' ? newContactId : contact.value;
         const availableContacts = contactOptions.filter(option => !!accountId && option.dataset.account === accountId);
-        contact.disabled = false;
         const placeholder = !accountId ? 'Pilih customer terlebih dahulu' : (availableContacts.length ? 'Pilih PIC customer' : 'Belum ada PIC untuk customer ini');
         const selected = availableContacts.some(option => option.value === selectedContactId) ? selectedContactId : '';
         if (addContact) {

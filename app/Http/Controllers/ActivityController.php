@@ -62,7 +62,7 @@ class ActivityController extends Controller
                 }
             });
             $salesId = '';
-        } elseif ($salesId !== '' && EspoUser::query()->where('is_active', 1)->whereKey($salesId)->exists()) {
+        } elseif ($salesId !== '' && EspoUser::query()->activityUserFilter($request->boolean('include_inactive_sales'))->whereKey($salesId)->exists()) {
             $query->where('assigned_to', $salesId);
         } else {
             $salesId = '';
@@ -120,7 +120,9 @@ class ActivityController extends Controller
             'type' => $type,
             'types' => Activity::TYPES,
             'salesId' => $salesId,
-            'salesUsers' => ($this->isAdmin() || auth()->user()?->isFinance()) ? EspoUser::query()->where('is_active', 1)->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name']) : collect(),
+            'salesUsers' => ($this->isAdmin() || auth()->user()?->isFinance())
+                ? EspoUser::query()->activityUserFilter($request->boolean('include_inactive_sales'))->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active'])
+                : collect(),
             'filterAccounts' => $filterAccounts,
             'accountId' => $accountId,
             'filterVendors' => $filterVendors,
@@ -359,14 +361,17 @@ class ActivityController extends Controller
 
     protected function validateData(Request $request, ?Activity $activity = null): array
     {
+        $isEvent = $request->input('type') === Activity::TYPE_EVENT_TRAINING;
+        $withVendor = $isEvent && $request->input('event_partner') === 'vendor';
         $data = $request->validate([
             'type' => ['required', Rule::in(array_keys(Activity::TYPES))],
+            'event_partner' => [Rule::excludeIf(! $isEvent), 'required', Rule::in(['vendor', 'customer'])],
             'subject' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'result' => ['nullable', 'string'],
-            'account_id' => [Rule::requiredIf($request->input('type') !== Activity::TYPE_EVENT_TRAINING), 'nullable', 'string', Rule::exists('account', 'id')->where('deleted', 0)],
+            'account_id' => [Rule::excludeIf($withVendor), 'required', 'string', Rule::exists('account', 'id')->where('deleted', 0)],
             'contact_id' => [
-                Rule::requiredIf($request->input('type') !== Activity::TYPE_EVENT_TRAINING), 'nullable', 'string',
+                Rule::excludeIf($withVendor), 'required', 'string',
                 Rule::exists('contact', 'id')->where('deleted', 0)->where('account_id', $request->input('account_id')),
             ],
             'location' => ['required', 'string', 'max:255'],
@@ -380,9 +385,9 @@ class ActivityController extends Controller
             'assigned_to' => ['nullable', Rule::exists('user', 'id')->where('deleted', 0)],
             'join_with' => ['nullable', 'array'],
             'join_with.*' => ['string', Rule::exists('user', 'id')->where('deleted', 0)],
-            'brand_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', 'exists:crm_brands,id'],
-            'vendor_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', 'exists:crm_vendors,id'],
-            'vendor_pic_id' => [Rule::requiredIf($request->input('type') === Activity::TYPE_EVENT_TRAINING), 'nullable', 'integer', Rule::exists('crm_vendor_pics', 'id')->where('vendor_id', $request->input('vendor_id'))],
+            'brand_id' => [Rule::excludeIf(! $withVendor), 'required', 'integer', 'exists:crm_brands,id'],
+            'vendor_id' => [Rule::excludeIf(! $withVendor), 'required', 'integer', 'exists:crm_vendors,id'],
+            'vendor_pic_id' => [Rule::excludeIf(! $withVendor), 'required', 'integer', Rule::exists('crm_vendor_pics', 'id')->where('vendor_id', $request->input('vendor_id'))],
         ]);
 
         $completionWasDue = $activity?->ends_at?->lte(now()) ?? false;
@@ -404,17 +409,14 @@ class ActivityController extends Controller
 
         $data['assigned_to'] = $data['assigned_to'] ?? auth()->id();
 
-        if ($data['type'] === Activity::TYPE_EVENT_TRAINING) {
+        unset($data['event_partner']);
+        if ($withVendor) {
             $data['account_id'] = null;
             $data['contact_id'] = null;
-        } else {
-            $data['brand_id'] = $data['vendor_id'] = $data['vendor_pic_id'] = null;
-        }
-
-        if ($data['type'] === Activity::TYPE_EVENT_TRAINING) {
             return $data;
         }
 
+        $data['brand_id'] = $data['vendor_id'] = $data['vendor_pic_id'] = null;
         if (! $this->scopeAssigned(Account::query())->whereKey($data['account_id'])->exists()) {
             abort(403, 'Anda tidak memiliki akses ke customer ini.');
         }

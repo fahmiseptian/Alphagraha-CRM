@@ -39,9 +39,9 @@ class NotificationController extends Controller
         $salesUsers = collect();
         if ($canFilterSales) {
             $salesUsers = EspoUser::query()
-                ->activeSales()
+                ->salesFilter($request->boolean('include_inactive_sales'))
                 ->orderBy('name')
-                ->get(['id', 'name', 'first_name', 'last_name', 'user_name']);
+                ->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active']);
 
             if ($salesId !== '' && ! $salesUsers->contains(fn ($u) => $u->id === $salesId)) {
                 $salesId = '';

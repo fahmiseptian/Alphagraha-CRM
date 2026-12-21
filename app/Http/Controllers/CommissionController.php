@@ -46,7 +46,7 @@ class CommissionController extends Controller
 
         $search = trim((string) $request->get('q', ''));
 
-        $salesUsers = $this->commissions->salesUsers();
+        $salesUsers = $this->commissions->salesUsers($request->boolean('include_inactive_sales'));
         if ($search !== '') {
             $needle = mb_strtolower($search);
             $salesUsers = $salesUsers->filter(function (User $sales) use ($needle) {

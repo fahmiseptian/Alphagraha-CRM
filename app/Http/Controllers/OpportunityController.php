@@ -65,7 +65,7 @@ class OpportunityController extends Controller
         [$sort, $sortDir] = $this->resolveOpportunityListSort($request);
 
         $salesUsers = $this->isAdmin()
-            ? EspoUser::query()->activeSales()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name'])
+            ? EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active'])
             : collect();
 
         $filterAccounts = $this->scopeAssigned(Account::query())
@@ -136,6 +136,7 @@ class OpportunityController extends Controller
         $filterQuery = array_filter([
             'period' => $context['period'] !== 'year' ? $context['period'] : null,
             'assigned_user_id' => $context['selectedUserId'],
+            'include_inactive_sales' => $request->boolean('include_inactive_sales') ? 1 : null,
             'q' => $context['search'],
             'stage' => $context['stageFilter'],
             'company' => $context['companyFilter'],
@@ -271,7 +272,7 @@ class OpportunityController extends Controller
             $rawSalesId = $rawSalesId[0] ?? '';
         }
         $rawSalesId = trim((string) $rawSalesId);
-        if ($rawSalesId !== '' && EspoUser::query()->activeSales()->where('id', $rawSalesId)->exists()) {
+        if ($rawSalesId !== '' && EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->whereKey($rawSalesId)->exists()) {
             $selectedUserId = $rawSalesId;
         }
 
@@ -311,7 +312,7 @@ class OpportunityController extends Controller
             ->withQueryString();
 
         $filterAccounts = Account::query()->orderBy('name')->get(['id', 'name']);
-        $salesUsers = EspoUser::query()->activeSales()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name']);
+        $salesUsers = EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active']);
 
         return view('opportunities.index-purchasing', [
             'opportunities' => $opportunities,
@@ -1280,7 +1281,7 @@ class OpportunityController extends Controller
     protected function rememberOpportunitiesIndexQuery(Request $request): void
     {
         $query = array_filter(
-            $request->only(['view', 'q', 'stage', 'company', 'account_id', 'assigned_user_id', 'period', 'page', 'sort', 'dir']),
+            $request->only(['view', 'q', 'stage', 'company', 'account_id', 'assigned_user_id', 'include_inactive_sales', 'period', 'page', 'sort', 'dir']),
             fn ($value) => $value !== null && $value !== ''
         );
 
@@ -1897,7 +1898,7 @@ class OpportunityController extends Controller
             return null;
         }
 
-        $exists = EspoUser::query()->activeSales()->where('id', $id)->exists();
+        $exists = EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->whereKey($id)->exists();
 
         return $exists ? $id : null;
     }

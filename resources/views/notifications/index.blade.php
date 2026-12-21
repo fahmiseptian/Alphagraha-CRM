@@ -33,13 +33,7 @@
 
             @if ($canFilterSales)
                 <div class="crm-opp-filters__field">
-                    <label class="crm-label">Sales</label>
-                    <select name="sales_id" class="select2 select2-search w-full" data-placeholder="Semua sales">
-                        <option value="">Semua sales</option>
-                        @foreach ($salesUsers as $su)
-                            <option value="{{ $su->id }}" @selected($salesId === $su->id)>{{ $su->display_name }}</option>
-                        @endforeach
-                    </select>
+                    <x-sales-filter name="sales_id" :users="$salesUsers" :selected="$salesId" />
                 </div>
             @endif
 

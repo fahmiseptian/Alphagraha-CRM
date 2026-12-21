@@ -38,8 +38,23 @@ class EspoUser extends Model
      */
     public function scopeActiveSales(Builder $query): Builder
     {
+        return $query->salesFilter(false);
+    }
+
+    public function scopeActivityUserFilter(Builder $query, bool $includeInactive): Builder
+    {
+        return $query->where(function (Builder $users) use ($includeInactive) {
+            $users->where('is_active', 1);
+            if ($includeInactive) {
+                $users->orWhere(fn (Builder $sales) => $sales->salesFilter(true));
+            }
+        });
+    }
+
+    public function scopeSalesFilter(Builder $query, bool $includeInactive): Builder
+    {
         return $query
-            ->where('is_active', 1)
+            ->unless($includeInactive, fn (Builder $users) => $users->where('is_active', 1))
             ->where(function (Builder $q) {
                 $q->whereExists(function ($sub) {
                     $sub->selectRaw('1')

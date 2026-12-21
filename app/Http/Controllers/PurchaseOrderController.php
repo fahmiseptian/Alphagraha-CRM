@@ -105,7 +105,7 @@ class PurchaseOrderController extends Controller
 
         $canFilterSales = ! $user->isSales();
         $salesUsers = $canFilterSales
-            ? EspoUser::query()->activeSales()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name'])
+            ? EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active'])
             : collect();
 
         return view('purchase-orders.index', [
@@ -147,7 +147,7 @@ class PurchaseOrderController extends Controller
             return null;
         }
 
-        $exists = EspoUser::query()->activeSales()->where('id', $id)->exists();
+        $exists = EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->whereKey($id)->exists();
 
         return $exists ? $id : null;
     }

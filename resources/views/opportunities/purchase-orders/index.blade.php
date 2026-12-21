@@ -49,35 +49,23 @@
         $customerName = $opportunity->account?->name;
         $salesName = $opportunity->assignedUser?->display_name;
         $totalTransaksi = 0.0;
-        $totalDiskonTambahan = 0.0;
-        foreach ($opportunity->salesOrders as $so) {
+        // Diskon tambahan mengikuti laporan PO per Sales Order, bukan total opportunity.
+        $poReportService = app(\App\Services\PurchaseOrderReportService::class);
+        $soSummaries = $opportunity->salesOrders->map(function ($so) use ($opportunity, $poReportService) {
             $payload = is_string($so->agc_payload)
                 ? json_decode($so->agc_payload, true)
                 : ($so->agc_payload ?? []);
+            $summary = $poReportService->build($opportunity, $so)['summary'] ?? [];
 
-            $totalTransaksi += (float) ($payload['grand_total'] ?? 0);
-            $totalDiskonTambahan += (float) ($payload['discount_price'] ?? 0);
-        }
-
-        if ($poCount > 0) {
-            $statusPayment = $opportunity->salesOrders
-                ->map(function ($so) {
-                    $payment = $so->payment;
-                    $lower = mb_strtolower($payment);
-
-                    if (in_array($lower, ['cash', 'cbd'], true) || preg_match('/^top0$/i', $payment)) {
-                        $paymentLabel = 'CBD';
-                    } elseif ($lower === 'cod') {
-                        $paymentLabel = 'COD';
-                    } elseif (preg_match('/^top(\d+)$/i', $payment, $m)) {
-                        $paymentLabel = 'TOP ' . $m[1];
-                    } else {
-                        $paymentLabel = strtoupper($payment);
-                    }
-
-                    return $so->number . ' - ' . $paymentLabel;
-                });
-        }
+            return [
+                'number' => $so->displayNumber(),
+                'payment' => $so->paymentLabel(),
+                'grand_total' => (float) ($payload['grand_total'] ?? 0),
+                'discount' => (float) ($summary['diskon_incl'] ?? 0),
+                'discount_percent' => $summary['diskon_percent'] ?? null,
+            ];
+        });
+        $totalTransaksi = (float) $soSummaries->sum('grand_total');
     @endphp
 
     <x-page-header title="Purchase Orders" class="flex-wrap">
@@ -138,34 +126,34 @@
     <section class="mb-5 rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Ringkasan transaksi">
         <div class="flex flex-wrap items-center gap-x-8 gap-y-4 p-5">
             <div class="min-w-0 flex-auto [overflow-wrap:anywhere]">
-                <h3 class="font-semibold text-slate-900">{{ $opportunity->name }}</h3>
-                <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                <h3 class="font-semibold text-gray-500">{{ $opportunity->name }}</h3>
+                <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm font-bold text-slate-700">
                     @if ($customerName)<span><i class="bi bi-building mr-1"></i> {{ $customerName }}</span>@endif
                     @if ($salesName)<span><i class="bi bi-person mr-1"></i> Sales: {{ $salesName }}</span>@endif
                 </div>
             </div>
-            @if ($poCount)
-                <div>
-                    <p class="text-xs text-slate-500">Jumlah PO</p>
-                    <p class="font-semibold text-slate-900">{{ $poCount }}</p>
-                </div>
-                @if ($totalDiskonTambahan > 0)
-                    <div>
-                        <p class="text-xs text-slate-500">Diskon tambahan</p>
-                        <p class="font-semibold tabular-nums">{{ money($totalDiskonTambahan, $currency) }}</p>
-                    </div>
-                @endif
-                <div>
-                    <p class="text-xs text-slate-500">Total Sales Order</p>
-                    <p class="text-lg font-semibold tabular-nums text-brand-700">{{ money($totalTransaksi, $currency) }}</p>
-                </div>
-            @endif
+            <div>
+                <p class="text-xs text-slate-500">Jumlah PO</p>
+                <p class="font-bold text-slate-900">{{ $poCount }}</p>
+            </div>
+            <div>
+                <p class="text-xs text-slate-500">Total Sales Order</p>
+                <p class="text-lg font-bold tabular-nums text-brand-700">{{ money($totalTransaksi, $currency) }}</p>
+            </div>
         </div>
-        @if ($poCount && $statusPayment->isNotEmpty())
-            <div class="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3 text-xs text-slate-600">
-                <span class="mr-1 font-medium">Pembayaran</span>
-                @foreach ($statusPayment as $payment)
-                    <span class="rounded-md bg-slate-100 px-2 py-1">{{ $payment }}</span>
+        @if ($soSummaries->isNotEmpty())
+            <div class="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3 text-sm text-slate-700">
+                <span class="mr-1 font-semibold">Pembayaran</span>
+                @foreach ($soSummaries as $soRow)
+                    <span class="rounded-md bg-slate-100 px-2.5 py-1.5">{{ $soRow['number'] }} - <strong>{{ $soRow['payment'] }}</strong></span>
+                    @if ($soRow['discount'] > 0)
+                        <span class="rounded-md bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-900">
+                            Diskon {{ money($soRow['discount'], $currency) }}
+                            @if ($soRow['discount_percent'] !== null)
+                                ({{ number_format($soRow['discount_percent'], 2, ',', '.') }}%)
+                            @endif
+                        </span>
+                    @endif
                 @endforeach
             </div>
         @endif

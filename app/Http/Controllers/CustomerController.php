@@ -91,7 +91,7 @@ class CustomerController extends Controller
 
         $canFilterSales = ! auth()->user()->isSales();
         $salesUsers = $canFilterSales
-            ? EspoUser::query()->activeSales()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name'])
+            ? EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active'])
             : collect();
 
         return view('customers.index', [
@@ -248,7 +248,7 @@ class CustomerController extends Controller
             return self::UNASSIGNED_SALES_FILTER;
         }
 
-        $exists = EspoUser::query()->activeSales()->where('id', $id)->exists();
+        $exists = EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->whereKey($id)->exists();
 
         return $exists ? $id : null;
     }

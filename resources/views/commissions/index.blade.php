@@ -11,6 +11,11 @@
                        placeholder="Cari nama sales..."
                        class="crm-field py-1.5 text-sm" autocomplete="off">
             </div>
+            <label class="inline-flex cursor-pointer items-center gap-1 text-xs text-slate-600">
+                <input type="checkbox" name="include_inactive_sales" value="1"
+                       @checked(request()->boolean('include_inactive_sales')) onchange="this.form.submit()">
+                Sales nonaktif
+            </label>
             <select name="year" class="crm-field py-1.5 text-sm" onchange="this.form.submit()">
                 @for ($y = now()->year; $y >= now()->year - 4; $y--)
                     <option value="{{ $y }}" @selected((int) $year === $y)>Tahun {{ $y }}</option>
@@ -47,7 +52,7 @@
                 @forelse ($rows as $row)
                     @php $q = $row['quarter']; @endphp
                     <tr class="hover:bg-slate-50/80">
-                        <td class="px-4 py-3 font-medium text-slate-800">{{ $row['sales']->display_name }}</td>
+                        <td class="px-4 py-3 font-medium text-slate-800">{{ $row['sales']->display_name }}{{ $row['sales']->is_active ? '' : ' (Nonaktif)' }}</td>
                         <td class="px-4 py-3 text-slate-600">{{ $q['label'] ?? '—' }}</td>
                         <td class="px-4 py-3 text-right tabular-nums text-slate-700">{{ number_format($row['so_count']) }}</td>
                         <td class="px-4 py-3 text-right tabular-nums text-slate-700">{{ money_signed($row['gp_total']) }}</td>

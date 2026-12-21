@@ -5,6 +5,7 @@
     $filterQuery = array_filter([
         'q' => ($search ?? '') !== '' ? $search : null,
         'assigned_user_id' => ($assignedUserId ?? '') !== '' ? $assignedUserId : null,
+        'include_inactive_sales' => request()->boolean('include_inactive_sales') ? 1 : null,
         'level' => ($levelFilter ?? '') !== '' ? $levelFilter : null,
         'type' => ($type ?? '') !== '' ? $type : null,
         'industry' => ($industryFilter ?? '') !== '' ? $industryFilter : null,
@@ -54,16 +55,9 @@
 
             @if ($canFilterSales ?? false)
                 <div class="crm-opp-filters__field">
-                    <label class="crm-label">Sales</label>
-                    <select name="assigned_user_id" class="select2 select2-search w-full" data-placeholder="Semua sales">
-                        <option value="">Semua sales</option>
+                    <x-sales-filter :users="$salesUsers" :selected="$assignedUserId">
                         <option value="__no_sales__" @selected(($assignedUserId ?? '') === '__no_sales__')>No Sales</option>
-                        @foreach ($salesUsers as $user)
-                            <option value="{{ $user->id }}" @selected(($assignedUserId ?? '') === $user->id)>
-                                {{ $user->display_name }}
-                            </option>
-                        @endforeach
-                    </select>
+                    </x-sales-filter>
                 </div>
             @endif
 

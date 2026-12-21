@@ -82,7 +82,7 @@
             <dl class="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Acara</dt><dd class="mt-1 font-medium text-slate-800">{{ $activity->subject }}</dd></div>
                 <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Jenis</dt><dd class="mt-1 text-slate-700">{{ $activity->typeLabel() }}</dd></div>
-                @if ($activity->isEventTraining())
+                @if ($activity->isEventTraining() && ! $activity->account_id)
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Brand</dt><dd class="mt-1 text-slate-700">{{ $activity->brand?->name ?? '—' }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Vendor</dt><dd class="mt-1 text-slate-700">{{ $activity->vendor?->name ?? '—' }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-slate-400">PIC Vendor</dt>

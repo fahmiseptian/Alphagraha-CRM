@@ -19,15 +19,18 @@ class CustomerCategoryAnalyticController extends Controller
         $user = $request->user();
         abort_unless($user->canViewCustomers(), 403);
 
+        $includeInactive = ! $user->isSales() && $request->boolean('include_inactive_sales');
         $salesUsers = User::query()
-            ->internalActive()
+            ->whereIn('type', ['regular', 'admin'])
+            ->unless($includeInactive, fn ($query) => $query->where('is_active', 1))
+            ->with('profile')
             ->get()
             ->filter(fn (User $candidate) => $candidate->isSales())
             ->sortBy(fn (User $candidate) => mb_strtolower($candidate->display_name))
             ->values();
 
         $ownActiveSales = $salesUsers->firstWhere('id', (string) $user->getKey());
-        $defaultSalesId = (string) ($ownActiveSales?->getKey() ?? $salesUsers->first()?->getKey() ?? '');
+        $defaultSalesId = (string) ($ownActiveSales?->getKey() ?? $salesUsers->firstWhere('is_active', true)?->getKey() ?? '');
         $salesId = $user->isSales()
             ? (string) $user->getKey()
             : (string) $request->query('sales_id', $defaultSalesId);

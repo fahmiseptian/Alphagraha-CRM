@@ -51,15 +51,7 @@
                 </div>
 
                 <div class="crm-opp-filters__field">
-                    <label class="crm-label">Sales</label>
-                    <select name="assigned_user_id" class="select2 select2-search w-full" data-placeholder="Semua sales">
-                        <option value="">Semua sales</option>
-                        @foreach ($salesUsers as $user)
-                            <option value="{{ $user->id }}" @selected(($selectedUserId ?? '') === $user->id)>
-                                {{ $user->display_name }}
-                            </option>
-                        @endforeach
-                    </select>
+                    <x-sales-filter :users="$salesUsers" :selected="$selectedUserId" />
                 </div>
 
                 <div class="crm-opp-filters__field">

@@ -127,11 +127,11 @@ class CommissionService
      *
      * @return Collection<int, User>
      */
-    public function salesUsers(): Collection
+    public function salesUsers(bool $includeInactive = false): Collection
     {
         return User::query()
             ->where('deleted', 0)
-            ->where('is_active', 1)
+            ->unless($includeInactive, fn ($query) => $query->where('is_active', 1))
             ->whereHas('profile', fn ($q) => $q->where('app_role', User::ROLE_SALES))
             ->with('profile')
             ->orderBy('name')

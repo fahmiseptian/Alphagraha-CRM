@@ -89,7 +89,7 @@
                     <option value="{{ $salesUser->id }}" @selected((string) $salesUser->id === $suggestedOwnerId)>{{ $salesUser->display_name }}</option>
                 @endforeach
             </select>
-            <p class="mt-1 text-xs text-slate-500">Hanya sales aktif yang tersedia. Pemilik deal tidak berubah.</p>
+            <p class="mt-1 text-xs text-slate-500">Pilihan sales hanya berlaku untuk Customer tujuan. Opportunities, Quotations, dan Activities tetap milik sales masing-masing, termasuk jika kolom ini dikosongkan.</p>
         </div>
         <label class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             <input type="checkbox" name="confirm_merge" value="1" required class="mt-0.5 rounded border-amber-400 text-brand-600 focus:ring-brand-500">

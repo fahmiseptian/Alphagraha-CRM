@@ -91,7 +91,7 @@ class OpportunitySalesOrderController extends Controller
 
         $canFilterSales = ! $user->isSales();
         $salesUsers = $canFilterSales
-            ? EspoUser::query()->activeSales()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name'])
+            ? EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->orderBy('name')->get(['id', 'name', 'first_name', 'last_name', 'user_name', 'is_active'])
             : collect();
 
         return view('sales-orders.index', [
@@ -153,6 +153,7 @@ class OpportunitySalesOrderController extends Controller
         $filterQuery = array_filter([
             'period' => $context['period'] !== 'year' ? $context['period'] : null,
             'assigned_user_id' => $context['selectedUserId'],
+            'include_inactive_sales' => $request->boolean('include_inactive_sales') ? 1 : null,
             'q' => $context['search'] !== '' ? $context['search'] : null,
             'invoice' => $context['invoiceSearch'] !== '' ? $context['invoiceSearch'] : null,
             'company' => $context['companyFilter'] !== '' ? $context['companyFilter'] : null,
@@ -365,7 +366,7 @@ class OpportunitySalesOrderController extends Controller
             return null;
         }
 
-        $exists = EspoUser::query()->activeSales()->where('id', $id)->exists();
+        $exists = EspoUser::query()->salesFilter($request->boolean('include_inactive_sales'))->whereKey($id)->exists();
 
         return $exists ? $id : null;
     }

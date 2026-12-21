@@ -9,16 +9,12 @@
 <x-card class="mb-5">
     <form method="GET" action="{{ route('customers.category-analytic') }}" class="grid grid-cols-1 items-end gap-4 md:grid-cols-4">
         <div>
-            <label for="sales_id" class="crm-label">Sales</label>
-            <select id="sales_id" name="sales_id" class="select2 select2-search w-full" data-placeholder="Pilih sales" @required(!auth()->user()->isSales()) @disabled(auth()->user()->isSales())>
-                <option value="">Pilih sales dahulu</option>
+            <x-sales-filter name="sales_id" :users="$salesUsers" :selected="$salesId" placeholder="Pilih sales"
+                            :locked="auth()->user()->isSales()" :required="!auth()->user()->isSales()">
                 @unless (auth()->user()->isSales())
                     <option value="__unassigned__" @selected($salesId === '__unassigned__')>Belum di-assign</option>
                 @endunless
-                @foreach ($salesUsers as $salesUser)
-                    <option value="{{ $salesUser->id }}" @selected($salesId === (string) $salesUser->id)>{{ $salesUser->display_name }}</option>
-                @endforeach
-            </select>
+            </x-sales-filter>
             @if (auth()->user()->isSales())
                 <input type="hidden" name="sales_id" value="{{ $salesId }}">
             @endif
@@ -143,7 +139,7 @@
                                     @endforeach
                                 </p>
                             </div></div>
-                            <div class="shrink-0 text-right"><div class="text-[10px] text-slate-400">Menampilkan {{ number_format(min(10, $category->customer_count)) }} dari {{ number_format($category->customer_count) }}</div><a href="{{ route('customers.category-analytic', ['sales_id' => $salesId, 'year' => $year, 'quarter' => $quarter, 'category' => $category->category_name]) }}" class="text-xs font-semibold text-brand-700 hover:underline">Lihat semua</a></div>
+                            <div class="shrink-0 text-right"><div class="text-[10px] text-slate-400">Menampilkan {{ number_format(min(10, $category->customer_count)) }} dari {{ number_format($category->customer_count) }}</div><a href="{{ route('customers.category-analytic', ['sales_id' => $salesId, 'year' => $year, 'quarter' => $quarter, 'category' => $category->category_name, 'include_inactive_sales' => request()->boolean('include_inactive_sales') ? 1 : null]) }}" class="text-xs font-semibold text-brand-700 hover:underline">Lihat semua</a></div>
                         </div>
                         <div class="overflow-x-auto"><table class="min-w-full text-sm"><thead class="bg-white text-left text-[10px] uppercase tracking-wide text-slate-400">
                             <tr><th class="px-3 py-2">No</th><th class="min-w-[9rem] px-3 py-2">Nama</th>
@@ -174,6 +170,9 @@
             @if ($categoryOptions->isNotEmpty())
                 <form method="GET" action="{{ route('customers.category-analytic') }}" class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                     <input type="hidden" name="sales_id" value="{{ $salesId }}">
+                    @if (request()->boolean('include_inactive_sales'))
+                        <input type="hidden" name="include_inactive_sales" value="1">
+                    @endif
                     <input type="hidden" name="year" value="{{ $year }}">
                     <input type="hidden" name="quarter" value="{{ $quarter }}">
                     <select name="category" class="select2 select2-search w-full sm:min-w-72" data-placeholder="Cari semua kategori..." required>

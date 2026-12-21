@@ -32,13 +32,7 @@
         </div>
         @if (auth()->user()->isAdmin() || auth()->user()->isFinance())
             <div>
-                <label class="crm-label">User</label>
-                <select name="sales_id" class="select2 select2-search w-full" data-placeholder="Semua user aktif">
-                    <option value="">Semua user aktif</option>
-                    @foreach ($salesUsers as $user)
-                        <option value="{{ $user->id }}" @selected($salesId === $user->id)>{{ $user->display_name }}</option>
-                    @endforeach
-                </select>
+                <x-sales-filter name="sales_id" :users="$salesUsers" :selected="$salesId" label="User" placeholder="Semua user" />
             </div>
         @endif
         <div>
@@ -115,7 +109,7 @@
                             </td>
                             <td>{{ $activity->typeLabel() }}</td>
                             <td class="text-slate-600">
-                                @if ($activity->isEventTraining())
+                                @if ($activity->isEventTraining() && ! $activity->account_id)
                                     {{ $activity->brand?->name ?? '—' }}
                                     @if ($activity->vendor) <div class="text-xs text-slate-400">{{ $activity->vendor->name }}</div> @endif
                                 @else

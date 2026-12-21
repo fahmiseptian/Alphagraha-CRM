@@ -8,6 +8,7 @@
     $baseQuery = array_filter([
         'period' => ($period ?? 'year') !== 'year' ? $period : null,
         'assigned_user_id' => $selectedUserId ?: null,
+        'include_inactive_sales' => request()->boolean('include_inactive_sales') ? 1 : null,
         'q' => ($search ?? '') !== '' ? $search : null,
         'stage' => ($stageFilter ?? '') !== '' ? $stageFilter : null,
         'company' => ($companyFilter ?? '') !== '' ? $companyFilter : null,
@@ -123,15 +124,7 @@
 
             @if (auth()->user()->isAdmin())
                 <div class="crm-opp-filters__field">
-                    <label class="crm-label">Assigned User</label>
-                    <select name="assigned_user_id" class="select2 select2-search w-full" data-placeholder="All sales">
-                        <option value="">All sales</option>
-                        @foreach ($salesUsers as $user)
-                            <option value="{{ $user->id }}" @selected($selectedUserId === $user->id)>
-                                {{ $user->display_name }}
-                            </option>
-                        @endforeach
-                    </select>
+                    <x-sales-filter :users="$salesUsers" :selected="$selectedUserId" label="Assigned User" placeholder="All sales" />
                 </div>
             @endif
 
