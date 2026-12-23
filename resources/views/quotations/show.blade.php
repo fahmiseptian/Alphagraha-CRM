@@ -34,6 +34,9 @@
         </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+        @if ($canViewOpportunity)
+            <a href="{{ route('opportunities.show', $quotation->opportunity) }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"><i class="bi bi-arrow-left"></i> Kembali ke Opportunity</a>
+        @endif
         @if ($marginLocked && ! $canApproveMargin)
             <span class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" title="Menunggu approval margin">
                 <i class="bi bi-lock"></i> Preview/PDF terkunci

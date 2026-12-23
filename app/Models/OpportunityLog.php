@@ -132,10 +132,39 @@ class OpportunityLog extends Model
         return self::ACTIONS[$this->action] ?? ucfirst(str_replace('_', ' ', (string) $this->action));
     }
 
-    /**
-     * Ringkasan tampilan: lengkapi nominal diskon untuk log approve/tolak lama.
-     */
     public function displaySummary(): string
+    {
+        $summary = $this->baseSummary();
+        if ($this->action !== self::ACTION_DISCOUNT_APPROVED) {
+            return $summary;
+        }
+
+        $discount = (float) $this->snapshotValue('crm_discount_amount');
+        $basis = $this->snapshotValue('discount_basis_margin', $this->snapshotValue('crm_margin_nominal'));
+        if ($discount <= 0 || ! is_numeric($basis) || $basis <= 0) {
+            return $summary;
+        }
+
+        $currency = $this->snapshotValue('amount_currency') ?: 'IDR';
+        $remaining = max(0, round($basis - $discount, 2));
+        $summary .= ' ('.number_format($discount / $basis * 100, 2, ',', '.').'% dari margin)';
+        $summary .= ' · Margin setelah diskon '.money($remaining, $currency);
+
+        $denominator = $this->snapshotValue('margin_percent_denominator');
+        if ($denominator > 0) {
+            return $summary.' ('.number_format($remaining / $denominator * 100, 2, ',', '.').'%)';
+        }
+
+        // Older snapshots only stored the rounded margin percentage.
+        $originalPercent = $this->snapshotValue('crm_margin_percent');
+        if ($denominator === null && is_numeric($originalPercent) && $originalPercent > 0) {
+            $summary .= ' (≈'.number_format($originalPercent * $remaining / $basis, 2, ',', '.').'%)';
+        }
+
+        return $summary;
+    }
+
+    private function baseSummary(): string
     {
         $summary = trim((string) ($this->summary ?: $this->actionLabel()));
         $legacy = [
@@ -236,7 +265,8 @@ class OpportunityLog extends Model
      */
     public function fieldChanges(): array
     {
-        $changes = is_array($this->changes) ? $this->changes : [];
+        // Eloquent's internal $changes property shadows the persisted audit column.
+        $changes = $this->getAttribute('changes');
         $fields = $changes['fields'] ?? [];
 
         return is_array($fields) ? array_values($fields) : [];

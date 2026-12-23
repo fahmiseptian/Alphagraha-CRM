@@ -132,6 +132,10 @@ class OpportunityLogService
         array $meta = []
     ): ?OpportunityLog {
         $after = $this->capture($opportunity);
+        if ($action === OpportunityLog::ACTION_DISCOUNT_APPROVED) {
+            $after['discount_basis_margin'] = $opportunity->totalDiscountBasisMargin();
+            $after['margin_percent_denominator'] = $opportunity->totalMarginPercentDenominator();
+        }
         $changes = $before === null
             ? ['fields' => [], 'products' => ['added' => [], 'removed' => [], 'changed' => []]]
             : $this->diff($before, $after);

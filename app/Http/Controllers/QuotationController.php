@@ -316,7 +316,16 @@ class QuotationController extends Controller
 
         $quotation->load(['items', 'creator', 'template', 'revisions.creator', 'account']);
 
-        return view('quotations.show', compact('quotation'));
+        $opportunity = $quotation->opportunity;
+        $user = auth()->user();
+        $canViewOpportunity = $opportunity && (
+            $user->isAdmin()
+            || ($user->isSales() && $opportunity->assigned_user_id === $user->id)
+            || ($user->isFinance() && $opportunity->crm_top_status !== null)
+            || (($user->isPurchasing() || $user->isFinance()) && $opportunity->stage === Opportunity::WON_STAGE)
+        );
+
+        return view('quotations.show', compact('quotation', 'canViewOpportunity'));
     }
 
     public function edit(Quotation $quotation)
